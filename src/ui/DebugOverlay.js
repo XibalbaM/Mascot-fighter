@@ -1,3 +1,6 @@
+import { pushBox, hurtBoxes, activeHitboxWorld } from '../sim/fighter.js';
+import { projectileHitbox } from '../sim/projectile.js';
+
 export class DebugOverlay {
   constructor(scene) {
     this.scene = scene;
@@ -35,7 +38,7 @@ export class DebugOverlay {
 
     // Draw projectile hitboxes
     projectiles.forEach(p => {
-      const hb = p.getHitbox();
+      const hb = projectileHitbox(p);
       if (hb) {
         this.graphics.lineStyle(2, 0xff0000, 1.0);
         this.graphics.fillStyle(0xff0000, 0.35);
@@ -45,7 +48,6 @@ export class DebugOverlay {
     });
 
     // Update text data
-    const p1Hb = p1.getActiveHitbox();
     const distX = Math.round(Math.abs(p1.x - p2.x));
     this.debugText.setText(
       `[DEBUG HITBOX VIEW - PRESS P TO HIDE]\n` +
@@ -57,12 +59,12 @@ export class DebugOverlay {
 
   drawFighterBoxes(fighter) {
     // 1. Pushbox (Yellow)
-    const pb = fighter.getPushBox();
+    const pb = pushBox(fighter);
     this.graphics.lineStyle(2, 0xf1c40f, 0.9);
     this.graphics.strokeRect(pb.x, pb.y, pb.w, pb.h);
 
     // 2. Hurtboxes (Green)
-    const hurtboxes = fighter.getHurtBoxes();
+    const hurtboxes = hurtBoxes(fighter);
     this.graphics.lineStyle(1.5, 0x2ecc71, 0.9);
     this.graphics.fillStyle(0x2ecc71, 0.2);
     hurtboxes.forEach(hb => {
@@ -71,7 +73,7 @@ export class DebugOverlay {
     });
 
     // 3. Active Hitbox (Red)
-    const hitbox = fighter.getActiveHitbox();
+    const hitbox = activeHitboxWorld(fighter);
     if (hitbox) {
       this.graphics.lineStyle(2, 0xe74c3c, 1.0);
       this.graphics.fillStyle(0xe74c3c, 0.45);

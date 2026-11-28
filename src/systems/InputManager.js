@@ -1,6 +1,15 @@
 import { GAME_CONFIG } from '../config.js';
 import { TICK_MS, MOTION_WINDOW_TICKS } from '../sim/constants.js';
+import { createEmptyInput } from '../sim/fighter.js';
 
+// Local keyboard / virtual-pad → per-tick input intents.
+// This is the presentation-side input source: it samples the held keys ONCE
+// PER SIM TICK (update is called exactly once per tick by BattleScene) and
+// returns plain input objects that BattleScene passes to stepMatch().
+// Edges/press-buffer/motions are tick-based, never wall-clock.
+//
+// (Step 3 of docs/NETCODE.md turns this into input/LocalInputSource.js emitting
+// 11-bit bitfields; the sim then computes edges/buffer/motions itself.)
 export class InputManager {
   constructor(scene) {
     this.scene = scene;
@@ -8,8 +17,7 @@ export class InputManager {
     this.prevKeyState = {};
 
     // Sim tick counter, incremented once per update() call (one call = one
-    // 60 Hz sim tick). All buffering below is tick-based, never wall-clock,
-    // so two peers sampling the same keys on the same ticks get the same sim.
+    // 60 Hz sim tick). All buffering below is tick-based, never wall-clock.
     this.tick = 0;
 
     // Presses made while the game is frozen by a hitstop are kept here
@@ -80,29 +88,25 @@ export class InputManager {
     }
   }
 
-  update(dt, p1, p2, gameMode) {
-    // Called exactly once per sim tick (dt = TICK_MS): inputs are sampled
-    // per tick, not per rendered frame, so refresh rate cannot change the
-    // input stream seen by the sim.
+  // Called exactly once per sim tick (dt = TICK_MS). Returns the per-tick
+  // input intents for both local players: { p1, p2 } (p2 only in PVP mode).
+  update(dt, match, gameMode) {
     this.tick++;
 
-    // 1. Process P1 inputs
-    this.updatePlayer1(p1);
-
-    // 2. Process P2 inputs (if in 2P mode)
-    if (gameMode === 'PVP') {
-      this.updatePlayer2(p2);
-    }
+    const p1 = this.samplePlayer1(match.fighters[0].facing);
+    const p2 = (gameMode === 'PVP') ? this.samplePlayer2(match.fighters[1].facing) : null;
 
     // While a hitstop freezes the fighters, keep the "just pressed" information:
-    // the presses are then seen on the first frame where the fighters update again.
-    const frozen = !!this.scene.combatSystem?.isHitstopped();
+    // the presses are then seen on the first tick where the fighters update again.
+    const frozen = match.hitstopTicks > 0;
     if (!frozen) {
       this.pressBuffer = {};
       // Save previous state for justPressed edge detection
       this.prevKeyState = { ...this.keyState };
       this.prevVirtualInput = { ...this.virtualInput };
     }
+
+    return { p1, p2 };
   }
 
   isDown(code) {
@@ -119,23 +123,24 @@ export class InputManager {
     return !!this.virtualInput[name] && !this.prevVirtualInput[name];
   }
 
-  updatePlayer1(p1) {
+  samplePlayer1(facing) {
     const k = GAME_CONFIG.P1_KEYS;
     const v = this.virtualInput;
+    const inp = createEmptyInput();
 
-    const up = this.isDown(k.UP) || v.up;
-    const down = this.isDown(k.DOWN) || v.down;
-    const left = this.isDown(k.LEFT) || v.left;
-    const right = this.isDown(k.RIGHT) || v.right;
+    inp.up = this.isDown(k.UP) || v.up;
+    inp.down = this.isDown(k.DOWN) || v.down;
+    inp.left = this.isDown(k.LEFT) || v.left;
+    inp.right = this.isDown(k.RIGHT) || v.right;
 
     // Attacks
-    const lpDown = this.isDown(k.LIGHT_PUNCH) || v.lightPunch;
-    const hpDown = this.isDown(k.HEAVY_PUNCH) || v.heavyPunch;
-    const lkDown = this.isDown(k.LIGHT_KICK) || v.lightKick;
-    const hkDown = this.isDown(k.HEAVY_KICK) || v.heavyKick;
-    const fbDown = this.isDown(k.FIREBALL) || v.fireball;
-    const dpDown = this.isDown(k.UPPERCUT) || v.uppercut;
-    const spDown = this.isDown(k.SUPER) || v.super;
+    inp.lightPunch = this.isDown(k.LIGHT_PUNCH) || v.lightPunch;
+    inp.heavyPunch = this.isDown(k.HEAVY_PUNCH) || v.heavyPunch;
+    inp.lightKick = this.isDown(k.LIGHT_KICK) || v.lightKick;
+    inp.heavyKick = this.isDown(k.HEAVY_KICK) || v.heavyKick;
+    inp.fireball = this.isDown(k.FIREBALL) || v.fireball;
+    inp.uppercut = this.isDown(k.UPPERCUT) || v.uppercut;
+    inp.super = this.isDown(k.SUPER) || v.super;
 
     const justLP = this.justPressed(k.LIGHT_PUNCH) || this.justPressedVirtual('lightPunch');
     const justHP = this.justPressed(k.HEAVY_PUNCH) || this.justPressedVirtual('heavyPunch');
@@ -146,49 +151,38 @@ export class InputManager {
     const justSP = this.justPressed(k.SUPER) || this.justPressedVirtual('super');
 
     // Motion input buffer tracking (Quarter circle forward: ↓ ↘ → + P)
-    this.recordDirection(this.p1History, down, left, right, p1.facing);
-    const motionFireball = (justLP || justHP) && this.checkQCF(this.p1History, p1.facing);
-    const motionUppercut = (justLP || justHP) && this.checkDP(this.p1History, p1.facing);
+    this.recordDirection(this.p1History, inp.down, inp.left, inp.right, facing);
+    const motionFireball = (justLP || justHP) && this.checkQCF(this.p1History);
+    const motionUppercut = (justLP || justHP) && this.checkDP(this.p1History);
 
-    p1.input = {
-      up,
-      justUp: this.justPressed(k.UP) || this.justPressedVirtual('up'),
-      down,
-      left,
-      right,
-      lightPunch: lpDown,
-      heavyPunch: hpDown,
-      lightKick: lkDown,
-      heavyKick: hkDown,
-      fireball: fbDown,
-      uppercut: dpDown,
-      super: spDown,
+    inp.justUp = this.justPressed(k.UP) || this.justPressedVirtual('up');
+    inp.justLightPunch = justLP;
+    inp.justHeavyPunch = justHP;
+    inp.justLightKick = justLK;
+    inp.justHeavyKick = justHK;
+    inp.justFireball = justFB || motionFireball;
+    inp.justUppercut = justDP || motionUppercut;
+    inp.justSuper = justSP;
 
-      justLightPunch: justLP,
-      justHeavyPunch: justHP,
-      justLightKick: justLK,
-      justHeavyKick: justHK,
-      justFireball: justFB || motionFireball,
-      justUppercut: justDP || motionUppercut,
-      justSuper: justSP,
-    };
+    return inp;
   }
 
-  updatePlayer2(p2) {
+  samplePlayer2(facing) {
     const k = GAME_CONFIG.P2_KEYS;
+    const inp = createEmptyInput();
 
-    const up = this.isDown(k.UP);
-    const down = this.isDown(k.DOWN);
-    const left = this.isDown(k.LEFT);
-    const right = this.isDown(k.RIGHT);
+    inp.up = this.isDown(k.UP);
+    inp.down = this.isDown(k.DOWN);
+    inp.left = this.isDown(k.LEFT);
+    inp.right = this.isDown(k.RIGHT);
 
-    const lpDown = this.isDown(k.LIGHT_PUNCH) || this.isDown(k.ALT_LIGHT_PUNCH);
-    const hpDown = this.isDown(k.HEAVY_PUNCH) || this.isDown(k.ALT_HEAVY_PUNCH);
-    const lkDown = this.isDown(k.LIGHT_KICK) || this.isDown(k.ALT_LIGHT_KICK);
-    const hkDown = this.isDown(k.HEAVY_KICK) || this.isDown(k.ALT_HEAVY_KICK);
-    const fbDown = this.isDown(k.FIREBALL) || this.isDown(k.ALT_FIREBALL);
-    const dpDown = this.isDown(k.UPPERCUT) || this.isDown(k.ALT_UPPERCUT);
-    const spDown = this.isDown(k.SUPER);
+    inp.lightPunch = this.isDown(k.LIGHT_PUNCH) || this.isDown(k.ALT_LIGHT_PUNCH);
+    inp.heavyPunch = this.isDown(k.HEAVY_PUNCH) || this.isDown(k.ALT_HEAVY_PUNCH);
+    inp.lightKick = this.isDown(k.LIGHT_KICK) || this.isDown(k.ALT_LIGHT_KICK);
+    inp.heavyKick = this.isDown(k.HEAVY_KICK) || this.isDown(k.ALT_HEAVY_KICK);
+    inp.fireball = this.isDown(k.FIREBALL) || this.isDown(k.ALT_FIREBALL);
+    inp.uppercut = this.isDown(k.UPPERCUT) || this.isDown(k.ALT_UPPERCUT);
+    inp.super = this.isDown(k.SUPER);
 
     const justLP = this.justPressed(k.LIGHT_PUNCH) || this.justPressed(k.ALT_LIGHT_PUNCH);
     const justHP = this.justPressed(k.HEAVY_PUNCH) || this.justPressed(k.ALT_HEAVY_PUNCH);
@@ -198,32 +192,20 @@ export class InputManager {
     const justDP = this.justPressed(k.UPPERCUT) || this.justPressed(k.ALT_UPPERCUT);
     const justSP = this.justPressed(k.SUPER);
 
-    this.recordDirection(this.p2History, down, left, right, p2.facing);
-    const motionFireball = (justLP || justHP) && this.checkQCF(this.p2History, p2.facing);
-    const motionUppercut = (justLP || justHP) && this.checkDP(this.p2History, p2.facing);
+    this.recordDirection(this.p2History, inp.down, inp.left, inp.right, facing);
+    const motionFireball = (justLP || justHP) && this.checkQCF(this.p2History);
+    const motionUppercut = (justLP || justHP) && this.checkDP(this.p2History);
 
-    p2.input = {
-      up,
-      justUp: this.justPressed(k.UP),
-      down,
-      left,
-      right,
-      lightPunch: lpDown,
-      heavyPunch: hpDown,
-      lightKick: lkDown,
-      heavyKick: hkDown,
-      fireball: fbDown,
-      uppercut: dpDown,
-      super: spDown,
+    inp.justUp = this.justPressed(k.UP);
+    inp.justLightPunch = justLP;
+    inp.justHeavyPunch = justHP;
+    inp.justLightKick = justLK;
+    inp.justHeavyKick = justHK;
+    inp.justFireball = justFB || motionFireball;
+    inp.justUppercut = justDP || motionUppercut;
+    inp.justSuper = justSP;
 
-      justLightPunch: justLP,
-      justHeavyPunch: justHP,
-      justLightKick: justLK,
-      justHeavyKick: justHK,
-      justFireball: justFB || motionFireball,
-      justUppercut: justDP || motionUppercut,
-      justSuper: justSP,
-    };
+    return inp;
   }
 
   recordDirection(history, down, left, right, facing) {
@@ -243,17 +225,15 @@ export class InputManager {
     }
   }
 
-  checkQCF(history, facing) {
+  checkQCF(history) {
     // Looks for 2 -> 3 -> 6 (Down -> Down-Forward -> Forward) within the motion window
     const recent = history.filter(h => this.tick - h.tick < MOTION_WINDOW_TICKS).map(h => h.dir);
-    const str = recent.join('');
-    return str.includes('236');
+    return recent.join('').includes('236');
   }
 
-  checkDP(history, facing) {
+  checkDP(history) {
     // Looks for 6 -> 2 -> 3 (Forward -> Down -> Down-Forward) within the motion window
     const recent = history.filter(h => this.tick - h.tick < MOTION_WINDOW_TICKS).map(h => h.dir);
-    const str = recent.join('');
-    return str.includes('623');
+    return recent.join('').includes('623');
   }
 }

@@ -23,8 +23,8 @@ export class HUD {
     const W = this.width;
     const p1 = this.scene.p1;
     const p2 = this.scene.p2;
-    const p1Color = p1?.charConfig?.avatarColor || '#ff4757';
-    const p2Color = p2?.charConfig?.avatarColor || '#00d2d3';
+    const p1Color = p1?.avatarColor || '#ff4757';
+    const p2Color = p2?.avatarColor || '#00d2d3';
 
     // 1. TOP HEADER BAR
     // P1 Name

@@ -11,3 +11,9 @@ export const CHECKSUM_INTERVAL_TICKS = 60;      // send a state hash every secon
 export const MAX_MESSAGE_BYTES = 16384;         // signaling + datachannel message cap
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no O/I/0/1 (ambiguous)
 export const ROOM_CODE_LENGTH = 4;
+
+// The sim measures all durations in ticks. Legacy balance values are in ms
+// (GAME_CONFIG, attack data): ceil(ms / TICK_MS) reproduces the exact frame
+// counts the game had at 60 fps (a 70 ms startup froze for ceil(70/16.67) = 5
+// frames, i.e. 5 ticks).
+export const msToTicks = (ms) => Math.ceil(ms / TICK_MS);

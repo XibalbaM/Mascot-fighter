@@ -1,33 +1,29 @@
-// The AI draws all of its randomness from an injected seeded RNG (mulberry32,
-// src/sim/rng.js) instead of Math.random(), so a match seed fully determines
-// the CPU's behavior — required for deterministic replays and lockstep netplay.
+import { createEmptyInput } from '../sim/fighter.js';
+import { TICK_MS } from '../sim/constants.js';
+
+// Strategic decisions every ~120 ms, derived from the sim tick (not an
+// accumulated timer) so the AI is a pure function of (match state, tick, rng)
+// and survives snapshot/restore exactly.
+const DECISION_INTERVAL_TICKS = Math.max(1, Math.round(120 / TICK_MS));
+
+// CPU opponent as an input SOURCE: produces one per-tick input object for P2,
+// exactly like a local or remote player would. It never touches the sim state
+// directly except through the sim RNG (match.rng via rngSource), so a match
+// seed fully determines the CPU's behavior — required for deterministic
+// replays and lockstep netplay.
+//
+// (Step 3 of docs/NETCODE.md moves this to ai/AISource.js emitting bitfields.)
 export class AIController {
-  constructor(rng) {
-    this.rng = rng;
-    this.decisionTimer = 0;
-    this.decisionInterval = 120; // Re-evaluates every 120ms (sim runs at a fixed 60 Hz tick)
+  // rngSource: { next(): number in [0,1) } bound to the match's sim RNG
+  constructor(rngSource) {
+    this.rngSource = rngSource;
     this.state = 'NEUTRAL'; // NEUTRAL, RETREAT, RUSH, BLOCKING
     this.dummyMode = 'STAND'; // 'STAND', 'CROUCH', 'AUTO_BLOCK'
 
-    // Held directional intent. The fighter's input flags are fully reset
-    // every frame and re-applied from here, so a decision can never get
-    // "stuck" (previously `up`/`down` stayed true forever once set).
+    // Held directional intent. The returned input is fully rebuilt every tick,
+    // so a decision can never get "stuck" (previously `up`/`down` stayed true
+    // forever once set).
     this.held = { left: false, right: false, down: false };
-  }
-
-  resetInputFlags(inp) {
-    inp.left = false;
-    inp.right = false;
-    inp.up = false;
-    inp.down = false;
-    inp.justUp = false;
-    inp.justLightPunch = false;
-    inp.justHeavyPunch = false;
-    inp.justLightKick = false;
-    inp.justHeavyKick = false;
-    inp.justFireball = false;
-    inp.justUppercut = false;
-    inp.justSuper = false;
   }
 
   setHeld(left, right, down) {
@@ -36,18 +32,24 @@ export class AIController {
     this.held.down = !!down;
   }
 
-  update(dt, aiFighter, opponent, gameMode) {
-    if (gameMode === 'PVP') return;
+  roll() {
+    return this.rngSource.next();
+  }
 
-    const inp = aiFighter.input;
-    this.resetInputFlags(inp);
+  // Returns the per-tick input intents for the AI fighter (match.fighters[1]).
+  update(dt, match) {
+    const aiFighter = match.fighters[1];
+    const opponent = match.fighters[0];
+    const gameMode = match.mode;
+    const inp = createEmptyInput();
+
+    if (gameMode === 'PVP') return inp;
 
     if (gameMode === 'TRAINING') {
-      this.handleTrainingDummy(aiFighter, opponent);
-      return;
+      this.handleTrainingDummy(aiFighter, opponent, inp);
+      return inp;
     }
 
-    this.decisionTimer += dt;
     const distX = Math.abs(aiFighter.x - opponent.x);
     const oppIsAttacking = opponent.state === 'ATTACK';
     const oppIsAirborne = !opponent.isGrounded;
@@ -55,32 +57,30 @@ export class AIController {
     // React immediately to anti-air or incoming strikes
     if (oppIsAirborne && distX < 160 && aiFighter.isGrounded) {
       // Anti-air Dragon Uppercut!
-      if (this.rng() < 0.65) {
+      if (this.roll() < 0.65) {
         inp.justUppercut = true;
       }
     } else if (oppIsAttacking && distX < 220) {
-      if (this.rng() < 0.75) {
+      if (this.roll() < 0.75) {
         // Hold backward to block!
         const backKey = (aiFighter.facing === 1) ? 'left' : 'right';
         this.setHeld(backKey === 'left', backKey === 'right', opponent.currentAttack?.attackType === 'low');
       }
-    } else if (this.decisionTimer >= this.decisionInterval) {
-      // Strategic decisions every interval
-      this.decisionTimer = 0;
-      this.makeStrategicDecision(aiFighter, opponent, distX);
+    } else if (match.tick % DECISION_INTERVAL_TICKS === 0) {
+      // Strategic decisions on a fixed tick cadence
+      this.makeStrategicDecision(aiFighter, opponent, distX, inp);
     }
 
-    // Apply the held directional intent to the fighter's input
+    // Apply the held directional intent to the input
     inp.left = this.held.left;
     inp.right = this.held.right;
     inp.down = this.held.down;
+    return inp;
   }
 
-  makeStrategicDecision(ai, opp, distX) {
-    const inp = ai.input;
-
+  makeStrategicDecision(ai, opp, distX, inp) {
     // Super check: if meter full and in range, unleash!
-    if (ai.superMeter >= 100 && distX < 200 && this.rng() < 0.7) {
+    if (ai.superMeter >= 100 && distX < 200 && this.roll() < 0.7) {
       this.setHeld(false, false, false);
       inp.justSuper = true;
       return;
@@ -92,7 +92,7 @@ export class AIController {
     // Range zones:
     if (distX > 320) {
       // Long distance: Approach or throw projectile
-      const roll = this.rng();
+      const roll = this.roll();
       if (roll < 0.45) {
         // Walk forward
         this.setHeld(fwdLeft, fwdRight, false);
@@ -107,7 +107,7 @@ export class AIController {
       }
     } else if (distX > 140) {
       // Mid range (Footsies / Poking range)
-      const roll = this.rng();
+      const roll = this.roll();
       if (roll < 0.3) {
         // Heavy Kick / Poke
         this.setHeld(false, false, false);
@@ -125,7 +125,7 @@ export class AIController {
       }
     } else {
       // Close range (Brawling / Pressure)
-      const roll = this.rng();
+      const roll = this.roll();
       if (roll < 0.35) {
         // Fast Light Jab
         this.setHeld(false, false, false);
@@ -149,18 +149,18 @@ export class AIController {
     }
   }
 
-  handleTrainingDummy(dummy, opponent) {
+  handleTrainingDummy(dummy, opponent, inp) {
     // Dummy holds position or auto blocks
     this.setHeld(false, false, this.dummyMode === 'CROUCH');
-    dummy.input.left = this.held.left;
-    dummy.input.right = this.held.right;
-    dummy.input.up = false;
-    dummy.input.down = this.held.down;
+    inp.left = this.held.left;
+    inp.right = this.held.right;
+    inp.up = false;
+    inp.down = this.held.down;
 
     if (this.dummyMode === 'AUTO_BLOCK' && opponent.state === 'ATTACK') {
       const blockKey = (dummy.facing === 1) ? 'left' : 'right';
-      dummy.input[blockKey] = true;
-      dummy.input.down = (opponent.currentAttack?.attackType === 'low');
+      inp[blockKey] = true;
+      inp.down = (opponent.currentAttack?.attackType === 'low');
     }
   }
 }
