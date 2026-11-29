@@ -19,7 +19,7 @@ export class VirtualControls {
 
   createControls() {
     const H = GAME_CONFIG.HEIGHT;
-    const vInput = this.scene.inputManager.virtualInput;
+    const vInput = this.scene.p1Source.virtualInput;
 
     // Helper to create responsive button
     const makeBtn = (x, y, w, h, label, color, onDown, onUp) => {

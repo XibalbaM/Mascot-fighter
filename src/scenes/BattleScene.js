@@ -2,13 +2,11 @@ import Phaser from 'phaser';
 import { GAME_CONFIG } from '../config.js';
 import { soundManager } from '../audio/SoundManager.js';
 import { ParticleManager } from '../entities/ParticleManager.js';
-import { InputManager } from '../systems/InputManager.js';
-import { AIController } from '../systems/AIController.js';
+import { LocalInputSource } from '../input/LocalInputSource.js';
+import { AISource } from '../ai/AISource.js';
 import { CameraController } from '../systems/CameraController.js';
 import { TICK_MS, TICK_RATE } from '../sim/constants.js';
-import { nextRandom } from '../sim/rng.js';
 import { createMatchState, stepMatch, restartMatch as simRestartMatch } from '../sim/match.js';
-import { createEmptyInput } from '../sim/fighter.js';
 import { FighterView } from '../view/FighterView.js';
 import { ProjectileView } from '../view/ProjectileView.js';
 import { HUD } from '../ui/HUD.js';
@@ -62,16 +60,11 @@ export class BattleScene extends Phaser.Scene {
     ];
     this.projViews = new Map(); // ProjectileState -> ProjectileView
 
-    // 4. Input sources (local keyboard/pad + AI for CPU/TRAINING)
-    this.inputManager = new InputManager(this);
-    this.rngSource = {
-      next: () => {
-        const r = nextRandom(this.match.rng);
-        this.match.rng = r.state;
-        return r.value;
-      }
-    };
-    this.aiController = new AIController(this.rngSource);
+    // 4. Input sources: local keyboard/pad → bitfields, AI for CPU/TRAINING.
+    // In online play the remote peer's bitfields replace one of these sources.
+    this.p1Source = new LocalInputSource(this, GAME_CONFIG.P1_KEYS, { virtual: true, hotkeys: true });
+    this.p2LocalSource = new LocalInputSource(this, GAME_CONFIG.P2_KEYS);
+    this.aiSource = new AISource();
 
     this.cameraController = new CameraController(this);
 
@@ -83,15 +76,17 @@ export class BattleScene extends Phaser.Scene {
     // Link global HTML buttons to game controls
     this.setupHtmlButtons();
 
-    // Escape key listener to return to character select
-    this.input.keyboard.on('keydown-Escape', () => {
+    // Escape key listener to return to character select.
+    // Phaser 4 emits per-key events as 'keydown-' + KeyCodes name: ESC, not Escape.
+    this.input.keyboard.on('keydown-ESC', () => {
       this.returnToCharSelect();
     });
 
-    // Remove the InputManager's window listeners when the scene shuts down,
+    // Remove the input sources' window listeners when the scene shuts down,
     // otherwise they accumulate on every visit to the battle scene.
     this.events.once(Phaser.Events.SHUTDOWN, () => {
-      this.inputManager?.destroy();
+      this.p1Source?.destroy();
+      this.p2LocalSource?.destroy();
     });
   }
 
@@ -194,16 +189,16 @@ export class BattleScene extends Phaser.Scene {
     simRestartMatch(this.match);
   }
 
-  // Per-tick input sampling: local player(s) + AI source for CPU/TRAINING.
-  // Called exactly once per sim tick, so inputs are per-tick by construction.
-  sampleInputs() {
+  // Per-tick input sampling: each source returns an 11-bit bitfield.
+  // Called exactly once per sim tick, ALWAYS (even during round transitions):
+  // sources must be drained every tick or latched presses would pile up and
+  // fire as one big edge when FIGHTING resumes. stepMatch decides when the
+  // bits become actionable.
+  sampleBits() {
     const m = this.match;
-    if (m.phase !== 'FIGHTING') {
-      return [createEmptyInput(), createEmptyInput()];
-    }
-    const local = this.inputManager.update(TICK_MS, m, this.gameMode);
-    const p2 = (this.gameMode === 'PVP') ? local.p2 : this.aiController.update(TICK_MS, m);
-    return [local.p1, p2 || createEmptyInput()];
+    const p1Bits = this.p1Source.sample();
+    const p2Bits = (this.gameMode === 'PVP') ? this.p2LocalSource.sample() : this.aiSource.sample(m);
+    return [p1Bits, p2Bits];
   }
 
   update(time, delta) {
@@ -233,8 +228,8 @@ export class BattleScene extends Phaser.Scene {
 
   // One deterministic 60 Hz simulation step + event drain.
   simTick() {
-    const [p1Input, p2Input] = this.sampleInputs();
-    stepMatch(this.match, p1Input, p2Input);
+    const [p1Bits, p2Bits] = this.sampleBits();
+    stepMatch(this.match, p1Bits, p2Bits);
     this.drainEvents();
   }
 

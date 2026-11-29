@@ -6,10 +6,11 @@ import { GAME_CONFIG } from '../config.js';
 import { TICK_RATE, msToTicks } from './constants.js';
 import {
   createFighterState, createEmptyInput, resetRound, stepFighter,
-  triggerDefeat, triggerVictory, FIGHTER_STATE
+  triggerDefeat, triggerVictory
 } from './fighter.js';
 import { stepCombat } from './combat.js';
 import { stepProjectile } from './projectile.js';
+import { createInputState, resolveInput } from './input.js';
 
 export const PHASE = {
   INTRO: 'INTRO',
@@ -49,6 +50,7 @@ export function createMatchState({ seed, p1CharId, p2CharId, mode = 'CPU' }) {
     ],
     projectiles: [],
     pendingKOs: [], // fighter indexes KO'd this tick, resolved together
+    inputs: [createInputState(), createInputState()], // per-fighter edge/buffer/motion state
     events: [],     // drained by the presentation layer once per tick
     mode,           // 'CPU' | 'PVP' | 'TRAINING' ('online' later)
     roundToken: 0,  // bumped on every round/match reset to invalidate stale transitions
@@ -64,6 +66,8 @@ export function startRound(m) {
   m.phasePayload = null;
   m.timerTicks = GAME_CONFIG.ROUND_TIME * TICK_RATE;
   m.pendingKOs = [];
+  // Fresh input state per round: no press/edge/motion buffers across rounds
+  m.inputs = [createInputState(), createInputState()];
 
   // Reset fighter positions
   resetRound(m.fighters[0], GAME_CONFIG.STAGE_WIDTH / 2 - START_X_OFFSET, 1, m);
@@ -85,25 +89,33 @@ export function restartMatch(m) {
   for (const f of m.fighters) {
     f.health = GAME_CONFIG.FIGHTER.MAX_HEALTH;
     f.superMeter = 0;
+    f.wins = 0;
   }
   m.round = 1;
   startRound(m);
 }
 
-// One deterministic 60 Hz step. p1Input/p2Input are per-tick input intent
-// objects (createEmptyInput shape) — in online play they arrive as bitfields
-// decoded sim-side (step 3 of the plan).
-export function stepMatch(m, p1Input, p2Input) {
+// Round points live both in m.wins (pinned MatchState shape) and on the
+// fighter (HUD/debug read fighter.wins) — keep them in sync.
+function addWin(m, idx) {
+  m.wins[idx]++;
+  m.fighters[idx].wins = m.wins[idx];
+}
+
+// One deterministic 60 Hz step. p1Bits/p2Bits are the per-tick 11-bit input
+// bitfields (docs/NETCODE.md §5) — locally sampled, AI-generated, or received
+// from the remote peer. Edges, press buffer and motions are resolved sim-side.
+export function stepMatch(m, p1Bits, p2Bits) {
   m.tick++;
 
-  // 1. Inputs (only during FIGHTING; elsewhere intents are zeroed)
-  if (m.phase === PHASE.FIGHTING) {
-    m.fighters[0].input = p1Input;
-    m.fighters[1].input = p2Input;
-  } else {
-    m.fighters[0].input = createEmptyInput();
-    m.fighters[1].input = createEmptyInput();
-  }
+  // 1. Inputs: the input state (edges/press buffer/motions) tracks the REAL
+  // bit stream every tick — including during round transitions — so a key
+  // held through a round change is not re-registered as a fresh press when
+  // FIGHTING resumes. Fighters only receive actionable input during FIGHTING.
+  const r1 = resolveInput(m, 0, p1Bits);
+  const r2 = resolveInput(m, 1, p2Bits);
+  m.fighters[0].input = m.phase === PHASE.FIGHTING ? r1 : createEmptyInput();
+  m.fighters[1].input = m.phase === PHASE.FIGHTING ? r2 : createEmptyInput();
 
   // 2. Round timer (training mode never runs out of time)
   if (m.phase === PHASE.FIGHTING) {
@@ -229,7 +241,7 @@ function resolvePendingKOs(m) {
     return;
   }
 
-  m.wins[winner]++;
+  addWin(m, winner);
 
   const winnerFighter = m.fighters[winner];
   const isPerfect = (winnerFighter.health === winnerFighter.maxHealth);
@@ -249,7 +261,7 @@ function handleTimeOver(m) {
   else if (f1.health > f0.health) winner = 1;
 
   if (winner !== null) {
-    m.wins[winner]++;
+    addWin(m, winner);
     triggerDefeat(m.fighters[1 - winner], m); // pendingKO ignored: phase already left FIGHTING
   }
 
