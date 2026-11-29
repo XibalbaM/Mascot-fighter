@@ -1,4 +1,4 @@
-import { encodeInput, INPUT_BITS } from '../sim/input.js';
+import { INPUT_BITS } from '../sim/input.js';
 
 // Local device (keyboard / virtual pad) → 11-bit per-tick bitfields.
 // Presentation-side source (docs/NETCODE.md §5): it owns the window listeners

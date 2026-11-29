@@ -12,7 +12,7 @@ A responsive 2D Street Fighter-style arcade fighting game built for the browser 
     - Hold **Back** to block High & Mid strikes.
     - Hold **Down-Back** to block Low strikes & sweeps.
     - Overheads (jump attacks) beat crouch guards; Low sweeps beat standing guards.
-    - Chip damage & blockstun on successful guard with deflect sparks.
+    - Chip damage & blockstun on successful guard with deflect sparks (chip damage can still K.O.).
   - **Hitstop (Impact Freeze)**: Micro-freeze frames on hits and blocks for punchy contact impact.
   - **Combos & Canceling**: Normal attacks can be canceled into Special Moves (Hadouken / Shoryuken) or Super Moves upon connecting!
   - **Juggle & Knockdown**: Heavy sweeps and Dragon Uppercuts knock down the opponent, with ground bounces, prone state, and invincible wakeups.
@@ -31,7 +31,7 @@ A responsive 2D Street Fighter-style arcade fighting game built for the browser 
   - Easily extensible roster configured in `src/data/characters.js`.
   - Press <kbd>ESC</kbd> during battle to return to the Character Selection screen.
 
-- **Fighters (Roster of 8 mascots)**: PHÉNIKTARACE (phoenix), DEWAELION (lion), PALMITO (palm tree), PIGROS (pig), POULPY (squid), ISO (husky), ??? (dragon), HYPOLITE (hippo) — stats in `src/data/characters.js`.
+- **Fighters (Roster of 8 mascots)**: PHÉNIKTARACE (phoenix), DEWAELION (lion), PALMITO (palm tree), PIGROS (pig), POULPY (squid), ISO (husky), DRAGONIX (dragon), HYPOLITE (hippo) — stats in `src/data/characters.js`.
 
 - **Game Modes**:
   - **Player 1 vs CPU**: Intelligent AI that spaces, pokes, jumps, blocks, anti-airs, and unleashes super attacks.
@@ -93,10 +93,20 @@ pnpm install
 # Start the Vite development server
 pnpm dev
 
+# Run the headless test suite (sim determinism, input model, protocol, loop)
+npm test        # node --test "tests/*.test.mjs"
+
 # Or build and preview production bundle
 pnpm build
 pnpm preview
 ```
+
+## 🌐 Online play (in progress)
+
+The simulation is deterministic and lockstep-ready (fixed 60 Hz ticks, seeded
+RNG, per-tick 11-bit input bitfields, FNV-1a state checksums). The WebRTC +
+signaling-server design is pinned in [`docs/NETCODE.md`](docs/NETCODE.md) —
+follow its migration plan before adding networking code.
 
 ---
 
@@ -105,32 +115,51 @@ pnpm preview
 ```
 Mascot-fighter/
 ├── index.html                   # Arcade cabinet shell, control layout, CRT overlay
-├── package.json                 # Dependencies (phaser, vite)
+├── package.json                 # Dependencies (phaser, vite) + npm test script
 ├── vite.config.js               # Vite configuration
+├── docs/
+│   └── NETCODE.md               # Pinned design for online play (WebRTC lockstep)
+├── tests/                       # node --test: determinism, input model, protocol, loop
 └── src/
     ├── main.js                  # Phaser.Game initialization
-    ├── config.js                # Game balance, frame data, speeds, and key bindings
+    ├── config.js                # Game balance, speeds, and key bindings
+    ├── sim/                     # PURE deterministic simulation (no Phaser/DOM/clock)
+    │   ├── constants.js         #   tick rate, input delay, buffer/motion windows, caps
+    │   ├── rng.js               #   seeded mulberry32 (state lives in the match state)
+    │   ├── input.js             #   11-bit bitfield codec + sim-side edges/press buffer
+    │   ├── motion.js            #   numpad history, QCF/DP detection in ticks
+    │   ├── fighter.js           #   FighterState + stepFighter: state machine, physics, damage
+    │   ├── projectile.js        #   ProjectileState + step
+    │   ├── combat.js            #   pushboxes, melee/projectile hits, hitstop (all in ticks)
+    │   ├── match.js             #   MatchState + stepMatch: phases, rounds, timer, KO flow
+    │   ├── loop.js              #   LocalLoop: fixed-tick (60 Hz) accumulator driver
+    │   └── serialize.js         #   snapshot (structuredClone) + canonical hash (FNV-1a)
+    ├── input/
+    │   └── LocalInputSource.js  # Keyboard/virtual pad → per-tick bitfields (owns listeners)
+    ├── ai/
+    │   └── AISource.js          # CPU opponent as an input source (seeded by match RNG)
+    ├── net/
+    │   └── protocol.js          # Wire protocol v1: message schemas + validation
+    ├── view/                    # Phaser presentation of sim state (no gameplay logic)
+    │   ├── FighterView.js       #   sprite + shadow + blink, synced from FighterState
+    │   └── ProjectileView.js    #   one sprite per live projectile
+    ├── scenes/
+    │   ├── BootScene.js         #   Texture generation and game startup
+    │   ├── CharacterSelectScene.js  # Roster grid, previews, mode selection
+    │   └── BattleScene.js       #   Thin driver: loop.update → stepMatch → drain events → views
+    ├── systems/
+    │   └── CameraController.js  # Midpoint tracking, smooth lerping, dynamic zoom
+    ├── entities/
+    │   └── ParticleManager.js   # Hit sparks, block shields, dust puffs, super aura (FX only)
     ├── audio/
     │   └── SoundManager.js      # Procedural 16-bit Web Audio sound synthesizer
     ├── gfx/
     │   └── SpriteGenerator.js   # Procedural canvas sprite generation for fighters & stage
-    ├── entities/
-    │   ├── Fighter.js           # Finite state machine, physics, hitboxes, hurtboxes, combos
-    │   ├── Projectile.js        # Energy projectiles and clash resolution
-    │   └── ParticleManager.js   # Hit sparks, block shields, dust puffs, super aura
-    ├── systems/
-    │   ├── CombatSystem.js      # Pushbox separation, attack collision, hitstop freeze
-    │   ├── InputManager.js      # Edge triggers, virtual pad, motion buffer (QCF, DP)
-    │   ├── AIController.js      # Footsies, anti-air, spacing, and reaction guard
-    │   └── CameraController.js  # Midpoint tracking, smooth lerping, dynamic zoom
     ├── ui/
     │   ├── HUD.js               # Street Fighter-style health bars, EX meter, timer, banners
     │   ├── DebugOverlay.js      # Hitbox / hurtbox visualizer with frame telemetry
     │   └── VirtualControls.js   # Virtual on-screen arcade buttons for touch/mouse
-    ├── data/
-    │   └── characters.js        # Roster: palettes, stats, specials per mascot
-    └── scenes/
-        ├── BootScene.js             # Texture generation and game startup
-        ├── CharacterSelectScene.js  # Roster grid, previews, mode selection
-        └── BattleScene.js           # Match coordination and round loop
+    └── data/
+        ├── characters.js        # Roster: palettes, stats, specials per mascot
+        └── animations.js        # Shared animation timing table (frame counts, hitFrames)
 ```

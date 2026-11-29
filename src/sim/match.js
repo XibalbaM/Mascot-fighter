@@ -87,7 +87,7 @@ export function startRound(m) {
 export function restartMatch(m) {
   m.wins = [0, 0];
   for (const f of m.fighters) {
-    f.health = GAME_CONFIG.FIGHTER.MAX_HEALTH;
+    f.health = f.maxHealth; // per-character max HP (was hardcoded MAX_HEALTH=130, wrong e.g. for dragon=108)
     f.superMeter = 0;
     f.wins = 0;
   }

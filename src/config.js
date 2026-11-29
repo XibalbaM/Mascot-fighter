@@ -15,13 +15,9 @@ export const GAME_CONFIG = {
     JUMP_FORCE: -680,
     WALK_SPEED_FWD: 220,
     WALK_SPEED_BACK: 160,
-    DASH_SPEED: 420,
     MAX_HEALTH: 130,
     MAX_SUPER: 100,
-    BLOCK_DAMAGE_RATIO: 0.15, // 15% chip damage on block
-    KNOCKBACK_LIGHT: 140,
-    KNOCKBACK_HEAVY: 280,
-    KNOCKBACK_SUPER: 380,
+    BLOCK_DAMAGE_RATIO: 0.15, // 15% chip damage on block (chip can KO)
   },
 
   HITSTOP: {

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { GAME_CONFIG } from '../config.js';
-import { CHARACTERS, CHARACTER_LIST } from '../data/characters.js';
+import { CHARACTER_LIST } from '../data/characters.js';
 import { soundManager } from '../audio/SoundManager.js';
 
 export class CharacterSelectScene extends Phaser.Scene {
