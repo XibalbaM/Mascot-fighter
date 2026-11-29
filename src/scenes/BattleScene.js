@@ -5,8 +5,9 @@ import { ParticleManager } from '../entities/ParticleManager.js';
 import { LocalInputSource } from '../input/LocalInputSource.js';
 import { AISource } from '../ai/AISource.js';
 import { CameraController } from '../systems/CameraController.js';
-import { TICK_MS, TICK_RATE } from '../sim/constants.js';
-import { createMatchState, stepMatch, restartMatch as simRestartMatch } from '../sim/match.js';
+import { TICK_RATE } from '../sim/constants.js';
+import { LocalLoop } from '../sim/loop.js';
+import { createMatchState, restartMatch as simRestartMatch } from '../sim/match.js';
 import { FighterView } from '../view/FighterView.js';
 import { ProjectileView } from '../view/ProjectileView.js';
 import { HUD } from '../ui/HUD.js';
@@ -39,8 +40,6 @@ export class BattleScene extends Phaser.Scene {
   get tick() { return this.match?.tick ?? 0; }
 
   create() {
-    this.accum = 0; // fixed-tick accumulator (ms of unconsumed real time)
-
     // 1. Stage Parallax Setup
     this.createStage();
 
@@ -65,6 +64,14 @@ export class BattleScene extends Phaser.Scene {
     this.p1Source = new LocalInputSource(this, GAME_CONFIG.P1_KEYS, { virtual: true, hotkeys: true });
     this.p2LocalSource = new LocalInputSource(this, GAME_CONFIG.P2_KEYS);
     this.aiSource = new AISource();
+
+    // Fixed-tick driver: accumulates real time and steps the sim at exactly
+    // 60 Hz. Input sources are picked per tick so the mode buttons can switch
+    // P2 between local and AI at runtime.
+    this.loop = new LocalLoop(this.match, (m) => [
+      this.p1Source.sample(),
+      (this.gameMode === 'PVP') ? this.p2LocalSource.sample() : this.aiSource.sample(m),
+    ], { onTick: () => this.drainEvents() });
 
     this.cameraController = new CameraController(this);
 
@@ -189,30 +196,12 @@ export class BattleScene extends Phaser.Scene {
     simRestartMatch(this.match);
   }
 
-  // Per-tick input sampling: each source returns an 11-bit bitfield.
-  // Called exactly once per sim tick, ALWAYS (even during round transitions):
-  // sources must be drained every tick or latched presses would pile up and
-  // fire as one big edge when FIGHTING resumes. stepMatch decides when the
-  // bits become actionable.
-  sampleBits() {
-    const m = this.match;
-    const p1Bits = this.p1Source.sample();
-    const p2Bits = (this.gameMode === 'PVP') ? this.p2LocalSource.sample() : this.aiSource.sample(m);
-    return [p1Bits, p2Bits];
-  }
-
   update(time, delta) {
-    // Fixed-tick simulation: the sim only ever advances in exact TICK_MS steps,
-    // so the game state is identical at any display refresh rate (60/144/240 Hz)
-    // — the core requirement for deterministic lockstep netcode.
-    this.accum += Math.min(delta, 100);
-    let steps = 0;
-    while (this.accum >= TICK_MS && steps < 6) {
-      this.accum -= TICK_MS;
-      this.simTick();
-      steps++;
-    }
-    if (steps === 6) this.accum = 0; // heavy stall: drop the backlog instead of spiraling
+    // Fixed-tick simulation: the LocalLoop only ever advances the sim in exact
+    // TICK_MS steps, so the game state is identical at any display refresh rate
+    // (60/144/240 Hz) — the core requirement for deterministic lockstep netcode.
+    // Sim events are drained once per tick via the loop's onTick callback.
+    this.loop.update(delta);
 
     // Presentation: sync views from sim state once per rendered frame
     const m = this.match;
@@ -224,13 +213,6 @@ export class BattleScene extends Phaser.Scene {
     this.cameraController.update(m.fighters[0], m.fighters[1], frameDt);
     this.ui.update(m.fighters[0], m.fighters[1], m.timerTicks / TICK_RATE);
     this.debugOverlay.update(m.fighters[0], m.fighters[1], m.projectiles);
-  }
-
-  // One deterministic 60 Hz simulation step + event drain.
-  simTick() {
-    const [p1Bits, p2Bits] = this.sampleBits();
-    stepMatch(this.match, p1Bits, p2Bits);
-    this.drainEvents();
   }
 
   // The sim never executes side effects: it queues typed events, drained here.
