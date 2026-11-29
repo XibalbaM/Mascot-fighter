@@ -186,8 +186,8 @@ export const CHARACTERS = {
 
   dragon: {
     id: 'dragon',
-    name: '???',
-    title: 'TEXT OVERFLOW',
+    name: 'DRAGONIX',
+    title: 'GARANTI SANS INCENDIE',
     archetype: 'Balanced All-Rounder',
     avatarColor: '#10ac84',
     palette: {
