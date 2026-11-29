@@ -1713,8 +1713,8 @@ export class SpriteGenerator {
 
   // Registers the Phaser anims from the shared ANIMATIONS table
   // (src/data/animations.js) — the same table the sim uses to derive attack
-  // phase windows and drive attack frames, so presentation and hitboxes
-  // cannot drift apart.
+  // phase windows from hitFrames and to scale attack anim frameRate, so
+  // presentation and hitboxes cannot drift apart.
   registerAnimations(id) {
     const anims = this.scene.anims;
     for (const [key, def] of Object.entries(ANIMATIONS)) {

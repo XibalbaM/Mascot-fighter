@@ -207,6 +207,10 @@ export class BattleScene extends Phaser.Scene {
     const m = this.match;
     this.fighterViews[0].sync(m.fighters[0]);
     this.fighterViews[1].sync(m.fighters[1]);
+    // Freeze animations exactly while the sim is in hitstop
+    const frozen = m.hitstopTicks > 0;
+    this.fighterViews[0].setPaused(frozen);
+    this.fighterViews[1].setPaused(frozen);
     this.syncProjectileViews();
 
     const frameDt = Math.min(delta, 50); // clamp to avoid huge camera jumps
@@ -221,7 +225,7 @@ export class BattleScene extends Phaser.Scene {
     for (const e of events) {
       switch (e.t) {
         case 'anim':
-          this.fighterViews[e.f].play(e.name);
+          this.fighterViews[e.f].play(e.name, e.frameRate);
           break;
         case 'sound':
           this.playSound(e);

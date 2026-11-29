@@ -16,11 +16,23 @@ export class FighterView {
     this.shadow = scene.add.ellipse(fighterState.x, GAME_CONFIG.GROUND_Y, 48, 12, 0x000000, 0.45).setDepth(3);
   }
 
-  play(name) {
+  play(name, frameRate) {
     const key = `${this.charId}_${name}`;
     if (this.sprite.anims.currentAnim?.key !== key) {
-      this.sprite.play(key, true);
+      // Attack anims carry a frameRate scaled by the fighter's attackSpeedFactor
+      // (sent by the sim in the anim event) so the displayed frame stays in
+      // sync with the sim's attack windows.
+      if (frameRate) this.sprite.play({ key, frameRate }, true);
+      else this.sprite.play(key, true);
     }
+  }
+
+  // Hitstop freeze: pause the animation exactly while the sim is frozen,
+  // so the hitbox-active frames match what is displayed.
+  setPaused(p) {
+    const a = this.sprite.anims;
+    if (p && !a.isPaused) a.pause();
+    else if (!p && a.isPaused) a.resume();
   }
 
   // Copy the visual-relevant parts of the sim state onto the sprites.

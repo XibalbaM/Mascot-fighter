@@ -9,6 +9,8 @@
 
 import { GAME_CONFIG } from '../config.js';
 import { getCharacter } from '../data/characters.js';
+import { ANIMATIONS } from '../data/animations.js';
+import { getAttackHitbox, getHurtboxSpec, getPushboxSpec, getProjectileSpawn } from '../data/hitboxes.js';
 import { TICK_MS, msToTicks } from './constants.js';
 import { createProjectileState } from './projectile.js';
 
@@ -42,40 +44,69 @@ export function createEmptyInput() {
   };
 }
 
-// Normal attack frame data, indexed by stance and input. Durations are
-// declared in ms (legacy balance values) and converted to ticks at load.
+// Normal attack balance data, indexed by stance and input: damage, stun,
+// knockback, hitstop, attack type. Timing (startup/active/recovery) is NOT
+// stored here — it is derived from ANIMATIONS[animKey].hitFrames, the same
+// table the presentation layer plays, so the hitbox is active exactly while
+// the animation shows the limb extended. Hitbox GEOMETRY comes from
+// data/hitboxes.js (per-character, derived from the sprite frames).
 const RAW_ATTACK_DATA = {
   standing: {
-    lightPunch: { animKey: 'light_punch', damage: 6, startup: 70, active: 90, recovery: 100, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 200, blockstun: 160, knockbackX: 120, knockbackY: 0, isKnockdown: false, attackType: 'mid', hitbox: { x: 32, y: -86, w: 49, h: 16 } },
-    heavyPunch: { animKey: 'heavy_punch', damage: 15, startup: 130, active: 140, recovery: 200, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 300, blockstun: 230, knockbackX: 260, knockbackY: 0, isKnockdown: false, attackType: 'mid', hitbox: { x: 42, y: -90, w: 64, h: 31 } },
-    lightKick: { animKey: 'light_kick', damage: 7, startup: 90, active: 100, recovery: 120, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 210, blockstun: 170, knockbackX: 140, knockbackY: 0, isKnockdown: false, attackType: 'mid', hitbox: { x: 34, y: -51, w: 28, h: 20 } },
-    heavyKick: { animKey: 'heavy_kick', damage: 16, startup: 140, active: 140, recovery: 220, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 310, blockstun: 240, knockbackX: 280, knockbackY: 0, isKnockdown: false, attackType: 'mid', hitbox: { x: 44, y: -59, w: 45, h: 22 } }
+    lightPunch: { animKey: 'light_punch', damage: 6, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 200, blockstun: 160, knockbackX: 120, knockbackY: 0, isKnockdown: false, attackType: 'mid' },
+    heavyPunch: { animKey: 'heavy_punch', damage: 15, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 300, blockstun: 230, knockbackX: 260, knockbackY: 0, isKnockdown: false, attackType: 'mid' },
+    lightKick: { animKey: 'light_kick', damage: 7, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 210, blockstun: 170, knockbackX: 140, knockbackY: 0, isKnockdown: false, attackType: 'mid' },
+    heavyKick: { animKey: 'heavy_kick', damage: 16, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 310, blockstun: 240, knockbackX: 280, knockbackY: 0, isKnockdown: false, attackType: 'mid' }
   },
   crouching: {
-    lightPunch: { animKey: 'crouch_punch', damage: 5, startup: 80, active: 100, recovery: 110, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 180, blockstun: 150, knockbackX: 100, knockbackY: 0, isKnockdown: false, attackType: 'mid', hitbox: { x: 28, y: -22, w: 30, h: 18 } },
-    heavyPunch: { animKey: 'crouch_punch', damage: 12, startup: 120, active: 130, recovery: 160, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 260, blockstun: 210, knockbackX: 180, knockbackY: 0, isKnockdown: false, attackType: 'mid', hitbox: { x: 32, y: -22, w: 34, h: 22 } },
-    lightKick: { animKey: 'crouch_kick', damage: 6, startup: 90, active: 110, recovery: 120, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 200, blockstun: 170, knockbackX: 110, knockbackY: 0, isKnockdown: false, attackType: 'low', hitbox: { x: 30, y: -1, w: 58, h: 16 } },
-    heavyKick: { animKey: 'crouch_kick', damage: 14, startup: 140, active: 150, recovery: 240, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 320, blockstun: 240, knockbackX: 250, knockbackY: -220, isKnockdown: true, attackType: 'low', hitbox: { x: 36, y: -1, w: 52, h: 16 } }
+    lightPunch: { animKey: 'crouch_punch', damage: 5, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 180, blockstun: 150, knockbackX: 100, knockbackY: 0, isKnockdown: false, attackType: 'mid' },
+    heavyPunch: { animKey: 'crouch_punch', damage: 12, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 260, blockstun: 210, knockbackX: 180, knockbackY: 0, isKnockdown: false, attackType: 'mid' },
+    lightKick: { animKey: 'crouch_kick', damage: 6, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 200, blockstun: 170, knockbackX: 110, knockbackY: 0, isKnockdown: false, attackType: 'low' },
+    heavyKick: { animKey: 'crouch_kick', damage: 14, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 320, blockstun: 240, knockbackX: 250, knockbackY: -220, isKnockdown: true, attackType: 'low' }
   },
   air: {
-    lightPunch: { animKey: 'jump_punch', damage: 7, startup: 80, active: 180, recovery: 100, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 280, blockstun: 200, knockbackX: 160, knockbackY: 0, isKnockdown: false, attackType: 'overhead', hitbox: { x: 26, y: -45, w: 32, h: 28 } },
-    heavyPunch: { animKey: 'jump_punch', damage: 12, startup: 80, active: 180, recovery: 100, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 280, blockstun: 200, knockbackX: 160, knockbackY: 0, isKnockdown: false, attackType: 'overhead', hitbox: { x: 26, y: -45, w: 32, h: 28 } },
-    lightKick: { animKey: 'jump_kick', damage: 8, startup: 90, active: 200, recovery: 120, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 300, blockstun: 220, knockbackX: 200, knockbackY: 0, isKnockdown: false, attackType: 'overhead', hitbox: { x: 30, y: -25, w: 36, h: 28 } },
-    heavyKick: { animKey: 'jump_kick', damage: 14, startup: 90, active: 200, recovery: 120, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 300, blockstun: 220, knockbackX: 200, knockbackY: 0, isKnockdown: false, attackType: 'overhead', hitbox: { x: 30, y: -25, w: 36, h: 28 } }
+    lightPunch: { animKey: 'jump_punch', damage: 7, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 280, blockstun: 200, knockbackX: 160, knockbackY: 0, isKnockdown: false, attackType: 'overhead' },
+    heavyPunch: { animKey: 'jump_punch', damage: 12, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 280, blockstun: 200, knockbackX: 160, knockbackY: 0, isKnockdown: false, attackType: 'overhead' },
+    lightKick: { animKey: 'jump_kick', damage: 8, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 300, blockstun: 220, knockbackX: 200, knockbackY: 0, isKnockdown: false, attackType: 'overhead' },
+    heavyKick: { animKey: 'jump_kick', damage: 14, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 300, blockstun: 220, knockbackX: 200, knockbackY: 0, isKnockdown: false, attackType: 'overhead' }
   }
 };
 
-const DURATION_KEYS = ['startup', 'active', 'recovery', 'hitstop', 'hitstun', 'blockstun'];
+// Derive attack phase windows (ms) from the animation's hitFrames:
+// startup = frames before the first hit frame, active = the hit frames,
+// recovery = frames after the last hit frame. Total = the anim duration, so
+// the sim's attack ends exactly when the animation ends.
+function animWindowsMs(animKey) {
+  const a = ANIMATIONS[animKey];
+  if (!a || !a.hitFrames) throw new Error(`attack anim "${animKey}" is missing from ANIMATIONS or has no hitFrames`);
+  const frameMs = 1000 / a.frameRate;
+  return {
+    startup: a.hitFrames[0] * frameMs,
+    active: (a.hitFrames[1] - a.hitFrames[0] + 1) * frameMs,
+    recovery: Math.max(0, (a.frames - 1 - a.hitFrames[1])) * frameMs,
+  };
+}
+
+const DURATION_KEYS = ['hitstop', 'hitstun', 'blockstun'];
 
 export const ATTACK_DATA = Object.fromEntries(
   Object.entries(RAW_ATTACK_DATA).map(([stance, table]) => [
     stance,
-    Object.fromEntries(Object.entries(table).map(([key, data]) => [
-      key,
-      Object.fromEntries(Object.entries(data).map(([k, v]) => [k, DURATION_KEYS.includes(k) ? msToTicks(v) : v]))
-    ]))
+    Object.fromEntries(Object.entries(table).map(([key, data]) => {
+      const w = animWindowsMs(data.animKey);
+      return [key, {
+        ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, DURATION_KEYS.includes(k) ? msToTicks(v) : v])),
+        startup: msToTicks(w.startup),
+        active: msToTicks(w.active),
+        recovery: msToTicks(w.recovery),
+      }];
+    }))
   ])
 );
+
+// Special move windows, derived the same way (special_hadouken's hitFrames
+// start at the release frame, where the projectile spawns).
+const HADOUKEN_W = animWindowsMs('special_hadouken');
+const SHORYUKEN_W = animWindowsMs('special_shoryuken');
 
 // Input priority when several attack buttons are pressed on the same tick
 const ATTACK_PRIORITY = ['lightPunch', 'heavyPunch', 'lightKick', 'heavyKick'];
@@ -316,9 +347,9 @@ function initiateJump(f, m) {
 function handleAirborneInputs(f, m) {
   // Air attack triggers (jump-ins are overheads)
   if (f.input.justLightPunch || f.input.justHeavyPunch) {
-    startAttack(f, f.input.justHeavyPunch ? ATTACK_DATA.air.heavyPunch : ATTACK_DATA.air.lightPunch, m);
+    startAttack(f, 'air', f.input.justHeavyPunch ? 'heavyPunch' : 'lightPunch', m);
   } else if (f.input.justLightKick || f.input.justHeavyKick) {
-    startAttack(f, f.input.justHeavyKick ? ATTACK_DATA.air.heavyKick : ATTACK_DATA.air.lightKick, m);
+    startAttack(f, 'air', f.input.justHeavyKick ? 'heavyKick' : 'lightKick', m);
   }
 }
 
@@ -342,11 +373,11 @@ function checkAttackTriggers(f, m) {
   }
 
   // Normal attacks come from the ATTACK_DATA table, picked by stance
-  const table = f.isCrouching ? ATTACK_DATA.crouching : ATTACK_DATA.standing;
+  const stance = f.isCrouching ? 'crouching' : 'standing';
   for (const key of ATTACK_PRIORITY) {
     const justFlag = 'just' + key.charAt(0).toUpperCase() + key.slice(1);
     if (f.input[justFlag]) {
-      startAttack(f, table[key], m);
+      startAttack(f, stance, key, m);
       return true;
     }
   }
@@ -354,7 +385,8 @@ function checkAttackTriggers(f, m) {
   return false;
 }
 
-function startAttack(f, data, m) {
+function startAttack(f, stance, key, m) {
+  const data = ATTACK_DATA[stance][key];
   f.state = FIGHTER_STATE.ATTACK;
   const scaledDamage = Math.max(1, Math.round(data.damage * f.offenseFactor));
   const scaledStartup = Math.max(MIN_STARTUP_TICKS, Math.round(data.startup / f.attackSpeedFactor));
@@ -362,6 +394,7 @@ function startAttack(f, data, m) {
 
   f.currentAttack = {
     ...data,
+    hitbox: getAttackHitbox(f.charId, stance, key), // per-character geometry
     damage: scaledDamage,
     startup: scaledStartup,
     recovery: scaledRecovery,
@@ -391,9 +424,11 @@ function startSpecialFireball(f, m) {
     name: 'HADOUKEN',
     animKey: 'special_hadouken',
     phase: 'startup',
-    startup: Math.max(msToTicks(50), Math.round(msToTicks(160) / f.attackSpeedFactor)),
-    active: msToTicks(80),
-    recovery: Math.max(msToTicks(60), Math.round(msToTicks(240) / f.attackSpeedFactor)),
+    // windows derived from the anim's hitFrames: the projectile releases at
+    // the first hit frame (the anim's release frame)
+    startup: Math.max(msToTicks(50), Math.round(msToTicks(HADOUKEN_W.startup) / f.attackSpeedFactor)),
+    active: Math.max(1, Math.round(msToTicks(HADOUKEN_W.active) / f.attackSpeedFactor)),
+    recovery: Math.max(msToTicks(60), Math.round(msToTicks(HADOUKEN_W.recovery) / f.attackSpeedFactor)),
     timer: 0,
     hasFiredProjectile: false,
   };
@@ -410,9 +445,9 @@ function startSpecialUppercut(f, m) {
     name: 'SHORYUKEN',
     animKey: 'special_shoryuken',
     phase: 'startup',
-    startup: Math.max(msToTicks(30), Math.round(msToTicks(80) / f.attackSpeedFactor)),
-    active: msToTicks(280),
-    recovery: Math.max(msToTicks(70), Math.round(msToTicks(320) / f.attackSpeedFactor)),
+    startup: Math.max(msToTicks(30), Math.round(msToTicks(SHORYUKEN_W.startup) / f.attackSpeedFactor)),
+    active: Math.max(1, Math.round(msToTicks(SHORYUKEN_W.active) / f.attackSpeedFactor)),
+    recovery: Math.max(msToTicks(70), Math.round(msToTicks(SHORYUKEN_W.recovery) / f.attackSpeedFactor)),
     timer: 0,
     damage: Math.max(1, Math.round(22 * f.offenseFactor)),
     hitstop: HEAVY_HITSTOP_TICKS,
@@ -423,7 +458,7 @@ function startSpecialUppercut(f, m) {
     attackType: 'mid',
     isKnockdown: true,
     hasHit: false,
-    hitbox: { x: 26, y: -172, w: 41, h: 110 }
+    hitbox: getAttackHitbox(f.charId, 'special', 'shoryuken')
   };
   f.isInvincible = true;
   f.invincibilityTicks = UPPERCUT_INVINCIBILITY_TICKS; // Dragon punch invincibility on startup!
@@ -439,9 +474,9 @@ function executeSuperMove(f, m) {
     name: 'SUPER_COMBO',
     animKey: 'special_shoryuken',
     phase: 'startup',
-    startup: Math.max(msToTicks(40), Math.round(msToTicks(140) / f.attackSpeedFactor)),
-    active: msToTicks(380),
-    recovery: Math.max(msToTicks(70), Math.round(msToTicks(280) / f.attackSpeedFactor)),
+    startup: Math.max(msToTicks(40), Math.round(msToTicks(SHORYUKEN_W.startup) / f.attackSpeedFactor)),
+    active: Math.max(1, Math.round(msToTicks(SHORYUKEN_W.active) / f.attackSpeedFactor)),
+    recovery: Math.max(msToTicks(70), Math.round(msToTicks(SHORYUKEN_W.recovery) / f.attackSpeedFactor)),
     timer: 0,
     damage: Math.max(1, Math.round(42 * f.offenseFactor)),
     hitstop: SUPER_HITSTOP_TICKS,
@@ -453,7 +488,7 @@ function executeSuperMove(f, m) {
     isKnockdown: true,
     hasHit: false,
     isSuper: true,
-    hitbox: { x: 30, y: -172, w: 37, h: 110 }
+    hitbox: getAttackHitbox(f.charId, 'special', 'super')
   };
 
   // Super Flash effects
@@ -499,11 +534,13 @@ function handleAttackUpdate(f, m) {
         };
       }
 
-      // Fire projectile if fireball
+      // Fire projectile if fireball — at the anim's release frame (first hit
+      // frame), from the character's hand position in data/hitboxes.js
       if (atk.name === 'HADOUKEN' && !atk.hasFiredProjectile) {
         atk.hasFiredProjectile = true;
-        const spawnX = f.x + f.facing * 45;
-        const spawnY = f.y - 36;
+        const sp = getProjectileSpawn(f.charId);
+        const spawnX = f.x + f.facing * sp.x;
+        const spawnY = f.y + sp.y;
         m.projectiles.push(createProjectileState(f.index, f.charId, f.offenseFactor, spawnX, spawnY, f.facing));
         m.events.push({
           t: 'fireballLaunch', x: spawnX, y: spawnY, dir: f.facing,
@@ -764,12 +801,14 @@ function applyPhysics(f, m) {
 // Pure box queries shared by the combat system and the debug overlay.
 
 export function pushBox(f) {
-  const h = f.isCrouching ? 60 : f.height;
+  // Per-character pushbox spec (data/hitboxes.js), centered on the feet
+  const spec = getPushboxSpec(f.charId);
+  const h = f.isCrouching ? spec.crouchH : spec.h;
   return {
-    x: f.x - f.width * GAME_CONFIG.FIGHTER.SCALE / 3,
-    y: f.y - h * GAME_CONFIG.FIGHTER.SCALE / 1.5,
-    w: f.width * GAME_CONFIG.FIGHTER.SCALE / 1.5,
-    h: h * GAME_CONFIG.FIGHTER.SCALE / 1.5
+    x: f.x - spec.w / 2,
+    y: f.y - h,
+    w: spec.w,
+    h
   };
 }
 
@@ -779,32 +818,10 @@ export function hurtBoxes(f) {
     return [];
   }
 
-  const boxes = [];
-  if (f.isCrouching) {
-    boxes.push({
-      name: 'crouch_body',
-      x: f.x - 22 * GAME_CONFIG.FIGHTER.SCALE / 1.5,
-      y: f.y - 55 * GAME_CONFIG.FIGHTER.SCALE / 1.5,
-      w: 44 * GAME_CONFIG.FIGHTER.SCALE / 1.5,
-      h: 55 * GAME_CONFIG.FIGHTER.SCALE / 1.5
-    });
-  } else {
-    boxes.push({
-      name: 'head',
-      x: f.x - 16 * GAME_CONFIG.FIGHTER.SCALE / 1.5,
-      y: f.y - 92 * GAME_CONFIG.FIGHTER.SCALE / 1.5,
-      w: 32 * GAME_CONFIG.FIGHTER.SCALE / 1.5,
-      h: 28 * GAME_CONFIG.FIGHTER.SCALE / 1.5
-    });
-    boxes.push({
-      name: 'body',
-      x: f.x - 22 * GAME_CONFIG.FIGHTER.SCALE / 1.5,
-      y: f.y - 64 * GAME_CONFIG.FIGHTER.SCALE / 1.5,
-      w: 44 * GAME_CONFIG.FIGHTER.SCALE / 1.5,
-      h: 64 * GAME_CONFIG.FIGHTER.SCALE / 1.5
-    });
-  }
-  return boxes;
+  // Per-character hurtbox spec (data/hitboxes.js), relative to the feet origin
+  const spec = getHurtboxSpec(f.charId);
+  const list = f.isCrouching ? spec.crouch : spec.standing;
+  return list.map(b => ({ name: b.name, x: f.x + b.x, y: f.y + b.y, w: b.w, h: b.h }));
 }
 
 export function activeHitboxWorld(f) {
@@ -831,5 +848,10 @@ export function activeHitboxWorld(f) {
 }
 
 function pushAnim(m, f, name) {
-  m.events.push({ t: 'anim', f: f.index, name });
+  // Attack anims (those with hitFrames) play faster with the fighter's
+  // attackSpeedFactor — matching the sim, which scales attack windows by the
+  // same factor. This keeps the displayed frame and the hitbox window in sync.
+  const a = ANIMATIONS[name];
+  const frameRate = a ? a.frameRate * (a.hitFrames ? f.attackSpeedFactor : 1) : undefined;
+  m.events.push({ t: 'anim', f: f.index, name, frameRate });
 }
