@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { GAME_CONFIG } from '../config.js';
 import { CHARACTER_LIST } from '../data/characters.js';
 import { soundManager } from '../audio/SoundManager.js';
+import { hostOnline, joinOnline } from '../net/online.js';
 
 export class CharacterSelectScene extends Phaser.Scene {
   constructor() {
@@ -35,6 +36,9 @@ export class CharacterSelectScene extends Phaser.Scene {
 
     // 5. Start Battle Action Button
     this.createStartButton();
+
+    // 5b. Online room panel (HTML overlay)
+    this.setupOnlinePanel();
 
     // 6. Keyboard & Input Handling
     this.setupInputs();
@@ -91,7 +95,8 @@ export class CharacterSelectScene extends Phaser.Scene {
     const modes = [
       { key: 'CPU', label: 'P1 vs CPU' },
       { key: 'PVP', label: '2 PLAYERS LOCAL' },
-      { key: 'TRAINING', label: 'TRAINING DUMMY' }
+      { key: 'TRAINING', label: 'TRAINING DUMMY' },
+      { key: 'ONLINE', label: 'ONLINE' }
     ];
 
     this.modeButtons = [];
@@ -133,8 +138,43 @@ export class CharacterSelectScene extends Phaser.Scene {
 
     // Update P2 badge
     if (this.p2Badge) {
-      this.p2Badge.setText(this.gameMode === 'PVP' ? 'PLAYER 2' : (this.gameMode === 'TRAINING' ? 'TRAINING DUMMY' : 'CPU OPPONENT'));
+      this.p2Badge.setText(this.gameMode === 'PVP' ? 'PLAYER 2' : (this.gameMode === 'TRAINING' ? 'TRAINING DUMMY' : (this.gameMode === 'ONLINE' ? 'REMOTE PEER' : 'CPU OPPONENT')));
     }
+
+    // Online room panel is only visible in ONLINE mode
+    const panel = document.getElementById('online-panel');
+    if (panel) panel.style.display = (this.gameMode === 'ONLINE') ? 'block' : 'none';
+  }
+
+  setupOnlinePanel() {
+    this.onlineAction = null; // { type: 'create' } | { type: 'join', code }
+    const btnCreate = document.getElementById('btn-online-create');
+    const btnJoin = document.getElementById('btn-online-join');
+    const codeInput = document.getElementById('online-code');
+    if (!btnCreate || !btnJoin) return;
+
+    btnCreate.addEventListener('click', () => {
+      soundManager.unlock();
+      soundManager.playSelectMove();
+      this.onlineAction = { type: 'create' };
+      this.setOnlineStatus('will CREATE a room on START (you are P1)');
+    });
+    btnJoin.addEventListener('click', () => {
+      soundManager.unlock();
+      soundManager.playSelectMove();
+      const code = (codeInput?.value || '').trim().toUpperCase();
+      if (code.length !== 4) {
+        this.setOnlineStatus('enter the 4-char room code first');
+        return;
+      }
+      this.onlineAction = { type: 'join', code };
+      this.setOnlineStatus(`will JOIN room ${code} on START (you are P2)`);
+    });
+  }
+
+  setOnlineStatus(s) {
+    const el = document.getElementById('online-status');
+    if (el) el.textContent = s;
   }
 
   createPlayerCard(playerKey, x, y) {
@@ -488,6 +528,10 @@ export class CharacterSelectScene extends Phaser.Scene {
   }
 
   confirmStart() {
+    if (this.gameMode === 'ONLINE') {
+      this.startOnline();
+      return;
+    }
     soundManager.unlock();
     soundManager.playSelectConfirm();
 
@@ -504,5 +548,42 @@ export class CharacterSelectScene extends Phaser.Scene {
         gameMode: this.gameMode
       });
     });
+  }
+
+  // Online flow: room create/join + WebRTC handshake via the signaling server,
+  // then hand the ready NetLoop to BattleScene (docs/NETCODE.md §6–§8).
+  // v1: the host picks the matchup (chars travel in the hello message).
+  async startOnline() {
+    soundManager.unlock();
+    soundManager.playSelectConfirm();
+
+    const p1Char = CHARACTER_LIST[this.p1Index].id;
+    const p2Char = CHARACTER_LIST[this.p2Index].id;
+    const action = this.onlineAction || { type: 'create' };
+
+    this.setOnlineStatus('connecting to signaling server…');
+    try {
+      if (action.type === 'join') {
+        const { netLoop } = await joinOnline({
+          code: action.code,
+          onStatus: () => this.setOnlineStatus(`joined room ${action.code}, waiting for host…`),
+        });
+        this.setOnlineStatus('connected!');
+        this.scene.start('BattleScene', { online: { netLoop }, gameMode: 'ONLINE' });
+      } else {
+        // presentation-side seed (the sim RNG is seeded from it via hello)
+        const seed = (Math.random() * 0xFFFFFFFF) >>> 0;
+        const { netLoop, code } = await hostOnline({
+          p1CharId: p1Char,
+          p2CharId: p2Char,
+          seed,
+          onStatus: (c) => this.setOnlineStatus(`ROOM CODE: ${c} — share it with player 2`),
+        });
+        this.setOnlineStatus('peer connected!');
+        this.scene.start('BattleScene', { online: { netLoop }, gameMode: 'ONLINE' });
+      }
+    } catch (e) {
+      this.setOnlineStatus('error: ' + (e?.message || String(e)));
+    }
   }
 }

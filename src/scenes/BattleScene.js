@@ -27,17 +27,24 @@ export class BattleScene extends Phaser.Scene {
   init(data) {
     this.p1CharId = data?.p1CharId || 'dragon';
     this.p2CharId = data?.p2CharId || 'phoenix';
-    this.gameMode = data?.gameMode || 'CPU'; // 'CPU', 'PVP', 'TRAINING'
+    this.gameMode = data?.gameMode || 'CPU'; // 'CPU', 'PVP', 'TRAINING', 'ONLINE'
+    // Online play: a ready NetLoop (see src/net/online.js) drives the match in
+    // lockstep; the match state appears when the host's hello arrives.
+    this.online = data?.online || null; // { netLoop }
     // Match seed: drives the sim RNG (state.rng, used by the AI source).
     // Fixed by default so a local match is deterministic run-to-run;
     // online play overrides it with the host's seed from the hello message.
     this.seed = (data?.seed ?? 0xC0FFEE) >>> 0;
   }
 
+  currentMatch() {
+    return this.online ? this.online.netLoop.match : this.match;
+  }
+
   // Convenience accessors (HUD reads scene.p1/scene.p2)
-  get p1() { return this.match?.fighters[0]; }
-  get p2() { return this.match?.fighters[1]; }
-  get tick() { return this.match?.tick ?? 0; }
+  get p1() { return this.currentMatch()?.fighters[0]; }
+  get p2() { return this.currentMatch()?.fighters[1]; }
+  get tick() { return this.currentMatch()?.tick ?? 0; }
 
   create() {
     // 1. Stage Parallax Setup
@@ -46,36 +53,49 @@ export class BattleScene extends Phaser.Scene {
     // 2. Presentation managers
     this.particleManager = new ParticleManager(this);
 
-    // 3. The deterministic match state + its views
-    this.match = createMatchState({
-      seed: this.seed,
-      p1CharId: this.p1CharId,
-      p2CharId: this.p2CharId,
-      mode: this.gameMode,
-    });
-    this.fighterViews = [
-      new FighterView(this, this.match.fighters[0]),
-      new FighterView(this, this.match.fighters[1]),
-    ];
-    this.projViews = new Map(); // ProjectileState -> ProjectileView
-
-    // 4. Input sources: local keyboard/pad → bitfields, AI for CPU/TRAINING.
-    // In online play the remote peer's bitfields replace one of these sources.
+    // 3. Input sources: local keyboard/pad → bitfields, AI for CPU/TRAINING.
+    // In online play only OUR side's source feeds the NetLoop (host=P1 keys,
+    // guest=P2 keys); the remote peer's bitfields arrive over the DataChannel.
     this.p1Source = new LocalInputSource(this, GAME_CONFIG.P1_KEYS, { virtual: true, hotkeys: true });
     this.p2LocalSource = new LocalInputSource(this, GAME_CONFIG.P2_KEYS);
     this.aiSource = new AISource();
 
-    // Fixed-tick driver: accumulates real time and steps the sim at exactly
-    // 60 Hz. Input sources are picked per tick so the mode buttons can switch
-    // P2 between local and AI at runtime.
-    this.loop = new LocalLoop(this.match, (m) => [
-      this.p1Source.sample(),
-      (this.gameMode === 'PVP') ? this.p2LocalSource.sample() : this.aiSource.sample(m),
-    ], { onTick: () => this.drainEvents() });
-
     this.cameraController = new CameraController(this);
 
-    // 5. UI Elements
+    if (this.online) {
+      // Online: the NetLoop owns the match (created on hello for the guest)
+      const nl = this.online.netLoop;
+      nl.localSource = nl.isHost ? this.p1Source : this.p2LocalSource;
+      nl.onTick = () => this.drainEvents();
+      nl.onDesync = () => this.onOnlineDesync();
+      nl.onPeerLeft = () => this.onOnlinePeerLeft();
+      this.match = null;
+      this.fighterViews = null;
+      this.projViews = new Map();
+    } else {
+      // Local: deterministic match state + views, driven by the LocalLoop
+      this.match = createMatchState({
+        seed: this.seed,
+        p1CharId: this.p1CharId,
+        p2CharId: this.p2CharId,
+        mode: this.gameMode,
+      });
+      this.fighterViews = [
+        new FighterView(this, this.match.fighters[0]),
+        new FighterView(this, this.match.fighters[1]),
+      ];
+      this.projViews = new Map(); // ProjectileState -> ProjectileView
+
+      // Fixed-tick driver: accumulates real time and steps the sim at exactly
+      // 60 Hz. Input sources are picked per tick so the mode buttons can switch
+      // P2 between local and AI at runtime.
+      this.loop = new LocalLoop(this.match, (m) => [
+        this.p1Source.sample(),
+        (this.gameMode === 'PVP') ? this.p2LocalSource.sample() : this.aiSource.sample(m),
+      ], { onTick: () => this.drainEvents() });
+    }
+
+    // 4. UI Elements
     this.ui = new HUD(this);
     this.debugOverlay = new DebugOverlay(this);
     this.virtualControls = new VirtualControls(this);
@@ -86,6 +106,7 @@ export class BattleScene extends Phaser.Scene {
     // Escape key listener to return to character select.
     // Phaser 4 emits per-key events as 'keydown-' + KeyCodes name: ESC, not Escape.
     this.input.keyboard.on('keydown-ESC', () => {
+      if (this.online) this.online.netLoop.leave();
       this.returnToCharSelect();
     });
 
@@ -94,7 +115,27 @@ export class BattleScene extends Phaser.Scene {
     this.events.once(Phaser.Events.SHUTDOWN, () => {
       this.p1Source?.destroy();
       this.p2LocalSource?.destroy();
+      if (this.online) this.online.netLoop.leave();
     });
+  }
+
+  onOnlineDesync() {
+    // v1 policy (docs/NETCODE.md §7.4): no resync — banner + back to menu
+    this.ui?.showBanner('DESYNC DETECTED', 'RETURNING TO MENU', '#ff4757', 2500);
+    this.time.delayedCall(2600, () => this.returnToCharSelect());
+  }
+
+  onOnlinePeerLeft() {
+    this.ui?.showBanner('CONNECTION LOST', 'RETURNING TO MENU', '#70a1ff', 2500);
+    this.time.delayedCall(2600, () => this.returnToCharSelect());
+  }
+
+  ensureViews(m) {
+    if (this.fighterViews) return;
+    this.fighterViews = [
+      new FighterView(this, m.fighters[0]),
+      new FighterView(this, m.fighters[1]),
+    ];
   }
 
   returnToCharSelect() {
@@ -137,6 +178,7 @@ export class BattleScene extends Phaser.Scene {
     };
 
     const setMode = (mode, banner, sub, color) => {
+      if (this.online) return; // mode is fixed in online play
       this.gameMode = mode;
       this.match.mode = mode;
       this.ui.showBanner(banner, sub, color, 800);
@@ -193,18 +235,32 @@ export class BattleScene extends Phaser.Scene {
   }
 
   restartMatch() {
+    if (this.online) {
+      this.online.netLoop.requestRematch(); // both sides must ask (docs/NETCODE.md §7.6)
+      return;
+    }
     simRestartMatch(this.match);
   }
 
   update(time, delta) {
-    // Fixed-tick simulation: the LocalLoop only ever advances the sim in exact
-    // TICK_MS steps, so the game state is identical at any display refresh rate
-    // (60/144/240 Hz) — the core requirement for deterministic lockstep netcode.
-    // Sim events are drained once per tick via the loop's onTick callback.
+    // Fixed-tick simulation: the driver (LocalLoop locally, NetLoop online)
+    // only ever advances the sim in exact TICK_MS steps, so the game state is
+    // identical at any display refresh rate — the core requirement for
+    // deterministic lockstep netcode. Events are drained once per tick via onTick.
+    if (this.online) {
+      this.online.netLoop.update(delta);
+      const m = this.currentMatch();
+      if (!m) return; // still connecting (waiting for the host's hello)
+      this.ensureViews(m);
+      this.syncPresentation(m, delta);
+      return;
+    }
     this.loop.update(delta);
+    this.syncPresentation(this.match, delta);
+  }
 
-    // Presentation: sync views from sim state once per rendered frame
-    const m = this.match;
+  // Presentation: sync views from sim state once per rendered frame
+  syncPresentation(m, delta) {
     this.fighterViews[0].sync(m.fighters[0]);
     this.fighterViews[1].sync(m.fighters[1]);
     // Freeze animations exactly while the sim is in hitstop
@@ -221,7 +277,10 @@ export class BattleScene extends Phaser.Scene {
 
   // The sim never executes side effects: it queues typed events, drained here.
   drainEvents() {
-    const events = this.match.events;
+    const m = this.currentMatch();
+    if (!m) return;
+    this.ensureViews(m);
+    const events = m.events;
     for (const e of events) {
       switch (e.t) {
         case 'anim':
@@ -281,8 +340,10 @@ export class BattleScene extends Phaser.Scene {
   }
 
   syncProjectileViews() {
+    const m = this.currentMatch();
+    if (!m) return;
     const seen = new Set();
-    for (const p of this.match.projectiles) {
+    for (const p of m.projectiles) {
       seen.add(p);
       let v = this.projViews.get(p);
       if (!v) {

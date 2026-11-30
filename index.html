@@ -298,7 +298,18 @@
         <button id="btn-hitboxes" class="btn-toggle">Hitboxes [P]</button>
         <button id="btn-scanlines" class="btn-toggle active">CRT Filter</button>
         <button id="btn-touch" class="btn-toggle">Virtual Pad</button>
-        <button id="btn-reset" class="btn-toggle">Reset [R]</button>
+        <button id="btn-reset" class="btn-toggle">Reset [R] / Rematch online</button>
+      </div>
+    </div>
+
+    <div class="card" id="online-panel" style="display:none; width:960px; max-width:96vw; margin-top:12px;">
+      <div class="card-title">🌐 ONLINE PLAY <span id="online-status" style="color:#a4b0be;"></span></div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:9px; color:#ced6e0;">
+        <button id="btn-online-create" class="btn-toggle">CREATE ROOM (you are P1, host picks the matchup)</button>
+        <input id="online-code" maxlength="4" placeholder="CODE"
+               style="width:90px; background:#0a0815; color:#ffa502; border:1px solid #57606f; border-radius:4px; padding:6px 8px; font-family:'Press Start 2P',monospace; font-size:10px; text-transform:uppercase; letter-spacing:2px;" />
+        <button id="btn-online-join" class="btn-toggle">JOIN ROOM (you are P2)</button>
+        <span style="color:#747d8c;">then press ★ START BATTLE ★ — signaling server: <code>ws://localhost:8080</code> (override: <code>?signaling=ws://host:8080</code>)</span>
       </div>
     </div>
   </div>
