@@ -1,8 +1,11 @@
 import { GAME_CONFIG } from '../config.js';
 
 export class VirtualControls {
-  constructor(scene) {
+  // inputSource: the LocalInputSource whose virtualInput the pad writes to
+  // (p1Source locally; the online guest's p2LocalSource — see BattleScene).
+  constructor(scene, inputSource = scene.p1Source) {
     this.scene = scene;
+    this.inputSource = inputSource;
     this.visible = false;
     this.container = scene.add.container(0, 0);
     this.container.setScrollFactor(0);
@@ -19,11 +22,15 @@ export class VirtualControls {
 
   createControls() {
     const H = GAME_CONFIG.HEIGHT;
-    const vInput = this.scene.p1Source.virtualInput;
+    const vInput = this.inputSource.virtualInput;
 
     // Helper to create responsive button
     const makeBtn = (x, y, w, h, label, color, onDown, onUp) => {
-      const bg = this.scene.add.rectangle(x, y, w, h, color, 0.65).setOrigin(0.5);
+      // scrollFactor(0) on the CHILDREN too: the renderer uses the container's
+      // scrollFactor for container children, but the input hit-test uses the
+      // child's own — with a scrolled battle camera the mismatch offsets the
+      // hit point by the camera scroll and the pad never registers a press.
+      const bg = this.scene.add.rectangle(x, y, w, h, color, 0.65).setOrigin(0.5).setScrollFactor(0);
       bg.setStrokeStyle(2, 0xffffff, 0.8);
       bg.setInteractive({ useHandCursor: true });
 
@@ -31,7 +38,7 @@ export class VirtualControls {
         fontFamily: '"Press Start 2P"',
         fontSize: '10px',
         color: '#ffffff'
-      }).setOrigin(0.5);
+      }).setOrigin(0.5).setScrollFactor(0);
 
       bg.on('pointerdown', () => {
         bg.setFillStyle(color, 0.95);

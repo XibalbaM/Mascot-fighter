@@ -57,7 +57,9 @@ export class BattleScene extends Phaser.Scene {
     // In online play only OUR side's source feeds the NetLoop (host=P1 keys,
     // guest=P2 keys); the remote peer's bitfields arrive over the DataChannel.
     this.p1Source = new LocalInputSource(this, GAME_CONFIG.P1_KEYS, { virtual: true, hotkeys: true });
-    this.p2LocalSource = new LocalInputSource(this, GAME_CONFIG.P2_KEYS);
+    // virtual: true so the pad can also drive P2 when we are the online guest
+    // (its virtualInput stays all-false in local PVP — the pad targets P1 there).
+    this.p2LocalSource = new LocalInputSource(this, GAME_CONFIG.P2_KEYS, { virtual: true });
     this.aiSource = new AISource();
 
     this.cameraController = new CameraController(this);
@@ -98,7 +100,10 @@ export class BattleScene extends Phaser.Scene {
     // 4. UI Elements
     this.ui = new HUD(this);
     this.debugOverlay = new DebugOverlay(this);
-    this.virtualControls = new VirtualControls(this);
+    // The pad writes to whichever local source actually feeds the match:
+    // p1Source in local modes, netLoop.localSource in online play (the guest
+    // plays P2, so its pad must drive p2LocalSource).
+    this.virtualControls = new VirtualControls(this, this.online ? this.online.netLoop.localSource : this.p1Source);
 
     // Link global HTML buttons to game controls
     this.setupHtmlButtons();
