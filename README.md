@@ -16,7 +16,7 @@ A responsive 2D Street Fighter-style arcade fighting game built for the browser 
   - **Hitstop (Impact Freeze)**: Micro-freeze frames on hits and blocks for punchy contact impact.
   - **Combos & Canceling**: Normal attacks can be canceled into Special Moves (Hadouken / Shoryuken) or Super Moves upon connecting!
   - **Juggle & Knockdown**: Heavy sweeps and Dragon Uppercuts knock down the opponent, with ground bounces, prone state, and invincible wakeups.
-  - **Projectiles & Clashes**: Hadouken energy spheres travel across the screen and clash/neutralize when meeting opposing fireballs.
+  - **Projectiles & Clashes**: Hadouken energy spheres (round hitboxes) travel across the screen and clash/neutralize when meeting opposing fireballs. Damage is nerfed at point-blank and grows with distance travelled.
   - **Super Meter / EX Gauge**: Meter builds by attacking and guarding. Reaching 100% unleashes a cinematic screen-flash Super Move!
   - **Hitbox & Hurtbox Visualizer**: Press `P` to toggle live collision wireframes (Green = Hurtboxes, Red = Hitboxes, Yellow = Pushboxes).
 
@@ -79,8 +79,24 @@ A responsive 2D Street Fighter-style arcade fighting game built for the browser 
 | **SUPER MOVE** | <kbd>Enter</kbd> | — |
 
 ### Global Shortcuts
-- <kbd>P</kbd> : Toggle Hitbox / Hurtbox Debug Viewer
-- <kbd>R</kbd> : Instant Match Reset
+- <kbd>P</kbd> : Toggle Hitbox / Hurtbox Debug Viewer (projectiles are drawn as their round hitbox)
+- <kbd>R</kbd> : Instant Match Reset / online rematch request
+- <kbd>ESC</kbd> : Back to character select
+
+### Remapping & help
+- **Controls** button (below the game): click any key binding, then press the new key. Saved to `localStorage`, applied from the next battle. **Reset to defaults** restores the stock layout.
+- **How to Play** button: quick tutorial overlay (moves, motions, super, modes).
+- All keys also work on the virtual pad on touch devices (auto-enabled on mobile, scales up on small screens).
+
+---
+
+## ⚙️ Match options (character select screen)
+
+- **Game mode** pills (P1 vs CPU / 2 Players Local / Training Dummy / Online) — only on the select screen; the mid-battle mode switcher was removed.
+- **Best-of length**: BO3 (first to 2) or BO5 (first to 3) pills next to START — the HUD round dots and FINAL ROUND logic follow it.
+- **Stage theme**: SUNSET or NEON (generated at boot as `stage_<theme>_*`).
+- **Skins**: every fighter has a second palette — press <kbd>Q</kbd> / <kbd>E</kbd> on the select screen to toggle P1 / P2 skin.
+- **ELO ladder**: local ratings (start 1200, K=32) shown top-right on the select screen, updated after each local match; the HUD shows matches won per player during a battle session.
 
 ---
 
@@ -101,12 +117,18 @@ pnpm build
 pnpm preview
 ```
 
-## 🌐 Online play (in progress)
+## 🌐 Online play
 
-The simulation is deterministic and lockstep-ready (fixed 60 Hz ticks, seeded
-RNG, per-tick 11-bit input bitfields, FNV-1a state checksums). The WebRTC +
-signaling-server design is pinned in [`docs/NETCODE.md`](docs/NETCODE.md) —
-follow its migration plan before adding networking code.
+Play 1v1 over WebRTC: deterministic lockstep sim (fixed 60 Hz ticks, seeded RNG,
+per-tick 11-bit input bitfields, FNV-1a state checksums every second —
+desync = banner + back to menu). Pick **ONLINE** on the select screen, CREATE a
+room (you are P1, you pick the matchup, you get a 4-char code) or JOIN with the
+code (you are P2; both the P2 layout and the P1 layout work on your keyboard).
+Run the signaling server first (`server/`, see `server/README.md`), default
+`ws://localhost:8080` (override with `?signaling=ws://host:8080`). Covered by
+`tests/e2e-online.test.mjs` on a real server. Design pinned in
+[`docs/NETCODE.md`](docs/NETCODE.md); manual 2-browser checklist in
+[`docs/VERIFY-ONLINE.md`](docs/VERIFY-ONLINE.md).
 
 ---
 
