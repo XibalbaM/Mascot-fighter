@@ -3,6 +3,8 @@ import { GAME_CONFIG } from '../config.js';
 import { CHARACTER_LIST } from '../data/characters.js';
 import { soundManager } from '../audio/SoundManager.js';
 import { hostOnline, joinOnline } from '../net/online.js';
+import { loadRatings } from '../elo.js';
+import { STAGE_THEMES } from '../gfx/SpriteGenerator.js';
 
 export class CharacterSelectScene extends Phaser.Scene {
   constructor() {
@@ -10,16 +12,24 @@ export class CharacterSelectScene extends Phaser.Scene {
   }
 
   init(data) {
-    this.gameMode = data?.gameMode || 'CPU'; // 'CPU', 'PVP', 'TRAINING'
+    this.gameMode = data?.gameMode || 'CPU'; // 'CPU', 'PVP', 'TRAINING', 'ONLINE'
     this.p1Index = 0;
     this.p2Index = CHARACTER_LIST.length - 1;
     this.p1Locked = false;
     this.p2Locked = (this.gameMode !== 'PVP');
+    this.p1Skin = 0;
+    this.p2Skin = 0;
+    this.roundsToWin = data?.roundsToWin ?? GAME_CONFIG.ROUNDS_TO_WIN; // best-of length (BO3 = 2)
+    this.stageId = data?.stageId || 'sunset';
   }
 
   create() {
     this.width = GAME_CONFIG.WIDTH;
     this.height = GAME_CONFIG.HEIGHT;
+
+    // The mode selector is only available here (not mid-battle)
+    const modeGroup = document.getElementById('mode-group');
+    if (modeGroup) modeGroup.classList.remove('disabled');
 
     // 1. Background Visuals
     this.createBackground();
@@ -37,8 +47,24 @@ export class CharacterSelectScene extends Phaser.Scene {
     // 5. Start Battle Action Button
     this.createStartButton();
 
+    // 5a. Match option pills: best-of length + stage theme (left/right of START)
+    this.createMatchOptionPills();
+
     // 5b. Online room panel (HTML overlay)
     this.setupOnlinePanel();
+
+    // 5d. HTML mode buttons work ONLY on this screen (the mid-battle switcher
+    // was removed — BattleScene disables #mode-group while a match runs)
+    this.setupHtmlModeButtons();
+
+    // 5c. Local ELO ladder display (top-right)
+    const [eloP1, eloP2] = loadRatings();
+    this.eloText = this.add.text(this.width - 16, 8, `ELO  P1 ${eloP1} • P2 ${eloP2}`, {
+      fontFamily: '"Press Start 2P"',
+      fontSize: '8px',
+      color: '#f1c40f'
+    }).setOrigin(1, 0);
+    this.eloText.setAlpha(0.9);
 
     // 6. Keyboard & Input Handling
     this.setupInputs();
@@ -144,6 +170,27 @@ export class CharacterSelectScene extends Phaser.Scene {
     // Online room panel is only visible in ONLINE mode
     const panel = document.getElementById('online-panel');
     if (panel) panel.style.display = (this.gameMode === 'ONLINE') ? 'block' : 'none';
+  }
+
+  setupHtmlModeButtons() {
+    const btns = [
+      { el: document.getElementById('btn-mode-cpu'), mode: 'CPU' },
+      { el: document.getElementById('btn-mode-2p'), mode: 'PVP' },
+      { el: document.getElementById('btn-mode-dummy'), mode: 'TRAINING' },
+    ];
+    const sync = () => btns.forEach(b => b.el?.classList.toggle('active', b.mode === this.gameMode));
+    for (const b of btns) {
+      if (!b.el) continue;
+      b.el.onclick = () => {
+        soundManager.unlock();
+        soundManager.playSelectMove();
+        this.gameMode = b.mode;
+        this.p2Locked = (this.gameMode !== 'PVP');
+        this.updateModeUI();
+        sync();
+      };
+    }
+    sync();
   }
 
   setupOnlinePanel() {
@@ -283,10 +330,18 @@ export class CharacterSelectScene extends Phaser.Scene {
     }).setOrigin(0.5);
     container.add(specialTxt);
 
+    // Skin toggle hint (second palette per character)
+    const skinTxt = this.add.text(0, cardH / 2 - 38, '', {
+      fontFamily: '"Press Start 2P"',
+      fontSize: '7px',
+      color: '#ffa502'
+    }).setOrigin(0.5);
+    container.add(skinTxt);
+
     if (isP1) {
-      this.p1Card = { container, sprite, nameTxt, titleTxt, specialTxt, statRows };
+      this.p1Card = { container, sprite, nameTxt, titleTxt, specialTxt, statRows, skinTxt };
     } else {
-      this.p2Card = { container, sprite, nameTxt, titleTxt, specialTxt, statRows };
+      this.p2Card = { container, sprite, nameTxt, titleTxt, specialTxt, statRows, skinTxt };
     }
   }
 
@@ -382,6 +437,53 @@ export class CharacterSelectScene extends Phaser.Scene {
     container.add(this.p2CursorContainer);
   }
 
+  // Best-of length (BO3/BO5) and stage theme pills, flanking the START button.
+  createMatchOptionPills() {
+    const W = this.width;
+    const btnY = 505;
+
+    const makePillGroup = (cx, options, current, onPick) => {
+      const pills = [];
+      options.forEach((opt, i) => {
+        const bg = this.add.rectangle(cx + i * 78, btnY, 72, 24, 0x1e1f26).setOrigin(0.5);
+        bg.setStrokeStyle(1.5, 0x57606f);
+        bg.setInteractive({ useHandCursor: true });
+        const txt = this.add.text(cx + i * 78, btnY, opt.label, {
+          fontFamily: '"Press Start 2P"',
+          fontSize: '8px',
+          color: '#ced6e0'
+        }).setOrigin(0.5);
+        bg.on('pointerdown', () => {
+          soundManager.unlock();
+          soundManager.playSelectMove();
+          onPick(opt.value);
+          this.refreshMatchOptionPills(pills, opt.value);
+        });
+        pills.push({ bg, txt, value: opt.value });
+      });
+      this.refreshMatchOptionPills(pills, current);
+      return pills;
+    };
+
+    this.boPills = makePillGroup(W / 2 - 265, [
+      { label: 'BO3', value: 2 },
+      { label: 'BO5', value: 3 },
+    ], this.roundsToWin, (v) => { this.roundsToWin = v; });
+
+    this.stagePills = makePillGroup(W / 2 + 265, Object.values(STAGE_THEMES).map(t => ({
+      label: t.label, value: t.id,
+    })), this.stageId, (v) => { this.stageId = v; });
+  }
+
+  refreshMatchOptionPills(pills, current) {
+    for (const p of pills) {
+      const active = p.value === current;
+      p.bg.setFillStyle(active ? 0xff4757 : 0x1e1f26);
+      p.bg.setStrokeStyle(1.5, active ? 0xffa502 : 0x57606f);
+      p.txt.setColor(active ? '#ffffff' : '#ced6e0');
+    }
+  }
+
   createStartButton() {
     const W = this.width;
     const btnY = 505;
@@ -413,20 +515,34 @@ export class CharacterSelectScene extends Phaser.Scene {
     });
   }
 
+  skinSuffix(playerKey) {
+    const idx = playerKey === 'p1' ? this.p1Index : this.p2Index;
+    const char = CHARACTER_LIST[idx] || CHARACTER_LIST[0];
+    const skin = playerKey === 'p1' ? this.p1Skin : this.p2Skin;
+    return (skin && char.paletteAlt) ? '_s2' : '';
+  }
+
   updatePreview(playerKey) {
     const isP1 = (playerKey === 'p1');
     const idx = isP1 ? this.p1Index : this.p2Index;
     const char = CHARACTER_LIST[idx] || CHARACTER_LIST[0];
     const card = isP1 ? this.p1Card : this.p2Card;
+    const suffix = this.skinSuffix(playerKey);
 
     // Name & Title
     card.nameTxt.setText(char.name);
     card.nameTxt.setColor(char.avatarColor || (isP1 ? '#ff4757' : '#00d2d3'));
     card.titleTxt.setText(char.title);
     card.specialTxt.setText(char.specials.join(' • '));
+    card.skinTxt.setText(char.paletteAlt ? `SKIN ${suffix ? 2 : 1}/2 [${isP1 ? 'Q' : 'E'}]` : '');
 
     // Sprite Animation
-    card.sprite.play(`${char.id}_idle`, true);
+    card.sprite.setTexture(`${char.id}${suffix}_idle_0`);
+    card.sprite.play(`${char.id}${suffix}_idle`, true);
+
+    // Roster portrait follows the skin too
+    const slot = this.portraitSlots?.[idx];
+    if (slot) slot.img.setTexture(`portrait_${char.id}${suffix}`);
 
     // Animate Stat Bars (HP, Defense, Offense, Speed, Attack Speed)
     Object.keys(card.statRows).forEach(statKey => {
@@ -524,6 +640,17 @@ export class CharacterSelectScene extends Phaser.Scene {
       if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyJ') {
         this.confirmStart();
       }
+
+      // Skin toggle per player (second palette per character)
+      if (e.code === 'KeyQ') {
+        this.p1Skin = (this.p1Skin + 1) % 2;
+        soundManager.playSelectMove();
+        this.updatePreview('p1');
+      } else if (e.code === 'KeyE') {
+        this.p2Skin = (this.p2Skin + 1) % 2;
+        soundManager.playSelectMove();
+        this.updatePreview('p2');
+      }
     });
   }
 
@@ -545,7 +672,11 @@ export class CharacterSelectScene extends Phaser.Scene {
       this.scene.start('BattleScene', {
         p1CharId: p1Char,
         p2CharId: p2Char,
-        gameMode: this.gameMode
+        gameMode: this.gameMode,
+        p1Skin: this.p1Skin,
+        p2Skin: this.p2Skin,
+        stageId: this.stageId,
+        roundsToWin: this.roundsToWin,
       });
     });
   }

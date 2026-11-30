@@ -4,9 +4,12 @@
 
 export class ProjectileView {
   constructor(scene, proj) {
-    this.sprite = scene.add.sprite(proj.x, proj.y, `${proj.charId}_projectile_0`);
+    // Cosmetic skin suffix per owner (set by BattleScene.fighterSkins); the sim
+    // state itself only knows charId, so this never affects determinism.
+    const suffix = scene?.fighterSkins?.[proj.owner] || '';
+    this.sprite = scene.add.sprite(proj.x, proj.y, `${proj.charId}${suffix}_projectile_0`);
     this.sprite.setScale(1.8 * proj.direction, 1.8);
-    this.sprite.play(`${proj.charId}_projectile_fly`);
+    this.sprite.play(`${proj.charId}${suffix}_projectile_fly`);
   }
 
   sync(p) {

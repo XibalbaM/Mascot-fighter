@@ -33,6 +33,17 @@ export const CHARACTERS = {
       eye: '#ffeaa7',          // Amber glowing eye
       claw: '#f5cd79'          // Golden talons
     },
+    paletteAlt: {
+      primary: '#2d3436',      // Obsidian body
+      secondary: '#636e72',    // Ash plumage
+      hairOrHead: '#00cec9',   // Cyan flame crest
+      cloth: '#6c5ce7',        // Violet sash
+      belt: '#f5f6fa',         // Light mystic belt
+      headband: '#00cec9',     // Cyan circlet
+      specialColor: '#00cec9', // Cyan fire FX
+      eye: '#ffeaa7',          // Amber eye
+      claw: '#fdcb6e'          // Pale gold talons
+    },
     stats: {
       hp: 130,
       defense: 100,
@@ -60,6 +71,17 @@ export const CHARACTERS = {
       specialColor: '#f1c40f', // Golden roar aura
       eye: '#2ecc71',          // Emerald feline eye
       claw: '#ecf0f1'          // Sharp ivory claws
+    },
+    paletteAlt: {
+      primary: '#2d3436',      // Shadow-maned black lion
+      secondary: '#57606f',    // Grey belly
+      hairOrHead: '#0984e3',   // Blue mane
+      cloth: '#2d3436',        // Black gi
+      belt: '#f1c40f',         // Gold belt
+      headband: '#0984e3',     // Blue headband
+      specialColor: '#0984e3', // Blue roar aura
+      eye: '#fdcb6e',          // Golden eye
+      claw: '#dfe6e9'          // Pale claws
     },
     stats: {
       hp: 87,
@@ -89,6 +111,17 @@ export const CHARACTERS = {
       eye: '#ffffff',          // Expressive eyes
       claw: '#5d4037'          // Woody root knuckles
     },
+    paletteAlt: {
+      primary: '#4b2e1e',      // Dark mahogany trunk
+      secondary: '#6d4c41',    // Rich wood tone
+      hairOrHead: '#f1c40f',   // Golden fronds
+      cloth: '#e84393',        // Pink island shorts
+      belt: '#00cec9',         // Cyan vine sash
+      headband: '#f1c40f',     // Golden leafy headband
+      specialColor: '#f1c40f', // Golden leaf gale FX
+      eye: '#2d3436',          // Dark eyes
+      claw: '#2d3436'          // Dark root knuckles
+    },
     stats: {
       hp: 100,
       defense: 72,
@@ -116,6 +149,17 @@ export const CHARACTERS = {
       specialColor: '#e17055', // Mud & grit burst FX
       eye: '#2d3436',          // Dark determined eyes
       claw: '#ffeaa7'          // Ivory curved tusks
+    },
+    paletteAlt: {
+      primary: '#8e6e53',      // Brown boar hide
+      secondary: '#d7ccc8',    // Pale snout
+      hairOrHead: '#3e2723',   // Dark bristles
+      cloth: '#0984e3',        // Blue trousers
+      belt: '#f1c40f',         // Gold sash
+      headband: '#0984e3',     // Blue hachimaki
+      specialColor: '#6c5ce7', // Violet mud burst FX
+      eye: '#ffffff',          // White eyes
+      claw: '#f5f6fa'          // Ivory tusks
     },
     stats: {
       hp: 115,
@@ -145,6 +189,17 @@ export const CHARACTERS = {
       eye: '#f1c40f',          // Golden horizontal slit eye
       claw: '#a29bfe'          // Barbed tentacle tips
     },
+    paletteAlt: {
+      primary: '#b33939',      // Crimson mantle
+      secondary: '#e58e8e',    // Pale sucker pads
+      hairOrHead: '#f5cd79',   // Golden fins
+      cloth: '#f5f6fa',        // White ninja vest (the old coat, recolored)
+      belt: '#b33939',         // Red belt
+      headband: '#f5cd79',     // Golden headband
+      specialColor: '#e17055', // Ember ink FX
+      eye: '#2d3436',          // Dark slit eye
+      claw: '#dfe6e9'          // Pale tentacle tips
+    },
     stats: {
       hp: 92,
       defense: 62,
@@ -172,6 +227,17 @@ export const CHARACTERS = {
       specialColor: '#74b9ff', // Crystalline frost & snow FX
       eye: '#00cec9',          // Icy arctic blue eyes
       claw: '#ffffff'          // Snowy padded paws & claws
+    },
+    paletteAlt: {
+      primary: '#2d3436',      // Black wolf coat
+      secondary: '#f5f6fa',    // Snow white muzzle
+      hairOrHead: '#e84393',   // Pink-tipped ears & mask
+      cloth: '#e84393',        // Pink winter jacket
+      belt: '#fd79a8',         // Pink belt
+      headband: '#6c5ce7',     // Violet headband
+      specialColor: '#a29bfe', // Lavender frost FX
+      eye: '#fd79a8',          // Pink eyes
+      claw: '#dfe6e9'          // Pale paws
     },
     stats: {
       hp: 98,
@@ -201,6 +267,17 @@ export const CHARACTERS = {
       eye: '#feca57',          // Slit golden dragon eye
       claw: '#c8d6e5'          // Razor dragon claws
     },
+    paletteAlt: {
+      primary: '#2d3436',      // Black scales
+      secondary: '#57606f',    // Steel plated belly
+      hairOrHead: '#00cec9',   // Cyan horns and spikes
+      cloth: '#f5f6fa',        // White martial trousers
+      belt: '#00cec9',         // Cyan sash
+      headband: '#0984e3',     // Blue headband
+      specialColor: '#00cec9', // Cyan breath FX
+      eye: '#ffeaa7',          // Golden dragon eye
+      claw: '#dfe6e9'          // Pale claws
+    },
     stats: {
       hp: 108,
       defense: 80,
@@ -228,6 +305,17 @@ export const CHARACTERS = {
       specialColor: '#3498db', // Massive water wave / splash FX
       eye: '#f5f6fa',          // Piercing heavyweight eyes
       claw: '#ced6e0'          // Blunt crushing knuckles
+    },
+    paletteAlt: {
+      primary: '#3d4852',      // Dark slate hide
+      secondary: '#a4b0be',    // Pale belly and muzzle
+      hairOrHead: '#f5f6fa',   // White ears
+      cloth: '#0984e3',        // Blue boxer wraps
+      belt: '#ffffff',         // White championship belt
+      headband: '#0984e3',     // Blue headband
+      specialColor: '#ff2fd6', // Magenta splash FX
+      eye: '#2d3436',          // Dark eyes
+      claw: '#dfe6e9'          // Pale knuckles
     },
     stats: {
       hp: 125,

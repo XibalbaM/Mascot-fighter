@@ -220,6 +220,49 @@
       box-shadow: 0 0 8px rgba(255, 71, 87, 0.6);
     }
 
+    /* Mode selector is only usable on the character select screen, not mid-battle */
+    #mode-group.disabled {
+      opacity: 0.35;
+      pointer-events: none;
+      filter: grayscale(0.8);
+    }
+
+    .overlay-panel {
+      display: none;
+      width: 960px;
+      max-width: 96vw;
+      margin-top: 12px;
+    }
+    .overlay-panel.open { display: block; }
+
+    .rebind-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 3px 0;
+      font-size: 9px;
+      color: #ced6e0;
+    }
+    .rebind-row .action-label {
+      width: 170px;
+      flex-shrink: 0;
+    }
+    .rebind-row .player-tag {
+      width: 34px;
+      flex-shrink: 0;
+      color: #a4b0be;
+    }
+    .rebind-row .kbd.rebinding {
+      background: #ff4757;
+      color: #fff;
+      animation: blink 0.8s step-start infinite;
+    }
+    @keyframes blink { 50% { opacity: 0.4; } }
+    .rebind-row .rebind-hint {
+      color: #747d8c;
+      font-size: 8px;
+    }
+
     @media (max-width: 990px) {
       #game-wrapper {
         width: 95vw;
@@ -286,7 +329,7 @@
     </div>
 
     <div class="settings-bar">
-      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <div id="mode-group" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
         <span style="font-size:9px; color:#a4b0be;">MODE:</span>
         <button id="btn-mode-cpu" class="btn-toggle active">P1 vs CPU</button>
         <button id="btn-mode-2p" class="btn-toggle">2 Players Local</button>
@@ -299,6 +342,31 @@
         <button id="btn-scanlines" class="btn-toggle active">CRT Filter</button>
         <button id="btn-touch" class="btn-toggle">Virtual Pad</button>
         <button id="btn-reset" class="btn-toggle">Reset [R] / Rematch online</button>
+        <button id="btn-controls" class="btn-toggle">Controls</button>
+        <button id="btn-help" class="btn-toggle">How to Play</button>
+      </div>
+    </div>
+
+    <div class="card overlay-panel" id="controls-panel">
+      <div class="card-title">
+        <span>⌨ KEY BINDINGS — click a key, then press the new one (applies on the next battle)</span>
+        <button id="btn-controls-reset" class="btn-toggle">Reset to defaults</button>
+      </div>
+      <div id="controls-list" style="columns: 2; column-gap: 24px;"></div>
+    </div>
+
+    <div class="card overlay-panel" id="help-panel">
+      <div class="card-title"><span>❓ HOW TO PLAY</span></div>
+      <div class="key-group" style="font-size:10px; line-height:2;">
+        <div><b>Goal:</b> KO your opponent before the 99s timer. Best-of length (BO3/BO5) is chosen on the select screen. Health bars are proportional to each fighter's max HP.</div>
+        <div><b>Move:</b> ←/→ walk, hold back to block (↓-back blocks lows, standing blocks overheads), ↑ jump, ↓ crouch.</div>
+        <div><b>Attacks:</b> 4 punches/kicks. Combos cancel into specials on hit.</div>
+        <div><b>Hadouken:</b> QCF + punch (↓ ↘ → + punch) or the fireball key. Stronger the further it travels.</div>
+        <div><b>Uppercut:</b> DP motion (→ ↓ ↘ + punch) or the uppercut key — invincible on startup, anti-air.</div>
+        <div><b>Super:</b> at 100% EX gauge — big damage, screen flash.</div>
+        <div><b>Modes:</b> P1 vs CPU, 2 players local (same keyboard), Training dummy, Online (create/join a room, code shared; signaling server: <code>ws://localhost:8080</code>, override with <code>?signaling=</code>).</div>
+        <div><b>Skins & stage:</b> on the select screen, press Q/E to toggle each player's second skin, and pick BO3/BO5 + stage theme next to START.</div>
+        <div><b>Keys:</b> ESC back to select • P hitbox display • R reset/rematch • remap any key in the Controls panel.</div>
       </div>
     </div>
 
