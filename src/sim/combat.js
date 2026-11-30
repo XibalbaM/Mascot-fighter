@@ -4,7 +4,7 @@
 import { GAME_CONFIG } from '../config.js';
 import { msToTicks } from './constants.js';
 import { FIGHTER_STATE, hurtBoxes, activeHitboxWorld, pushBox, takeDamage } from './fighter.js';
-import { projectileHitbox } from './projectile.js';
+import { projectileCircle } from './projectile.js';
 
 const BLOCK_HITSTOP_TICKS = msToTicks(GAME_CONFIG.HITSTOP.BLOCK);
 const CLASH_HITSTOP_TICKS = msToTicks(40);
@@ -117,15 +117,15 @@ function checkProjectiles(m) {
   const projectiles = m.projectiles;
   const [p1, p2] = m.fighters;
 
-  // 1. Projectile vs Projectile Clash
+  // 1. Projectile vs Projectile Clash (round hitboxes: circle vs circle)
   for (let i = 0; i < projectiles.length; i++) {
     for (let j = i + 1; j < projectiles.length; j++) {
       const pA = projectiles[i];
       const pB = projectiles[j];
       if (!pA.isDead && !pB.isDead && pA.owner !== pB.owner) {
-        const bA = projectileHitbox(pA);
-        const bB = projectileHitbox(pB);
-        if (bA && bB && intersectAABB(bA, bB)) {
+        const cA = projectileCircle(pA);
+        const cB = projectileCircle(pB);
+        if (cA && cB && intersectCircles(cA, cB)) {
           pA.isDead = true;
           pB.isDead = true;
           m.events.push({ t: 'clash', x: (pA.x + pB.x) / 2, y: (pA.y + pB.y) / 2 });
@@ -135,16 +135,16 @@ function checkProjectiles(m) {
     }
   }
 
-  // 2. Projectile vs Fighters
+  // 2. Projectile vs Fighters (round hitbox: circle vs AABB hurtboxes)
   for (const proj of projectiles) {
     if (proj.isDead) continue;
     const target = (proj.owner === p1.index) ? p2 : p1;
-    const pHitbox = projectileHitbox(proj);
+    const pHitbox = projectileCircle(proj);
     if (!pHitbox) continue;
 
     const hboxes = hurtBoxes(target);
     for (let i = 0; i < hboxes.length; i++) {
-      if (intersectAABB(pHitbox, hboxes[i])) {
+      if (intersectCircleAABB(pHitbox, hboxes[i])) {
         const result = takeDamage(target, pHitbox, m.fighters[proj.owner], m);
         proj.isDead = true;
         m.hitstopTicks = Math.max(m.hitstopTicks, result.blocked ? BLOCK_HITSTOP_TICKS : pHitbox.hitstop);
@@ -161,4 +161,20 @@ export function intersectAABB(rectA, rectB) {
     rectA.y < rectB.y + rectB.h &&
     rectA.y + rectA.h > rectB.y
   );
+}
+
+export function intersectCircles(cA, cB) {
+  const dx = cA.cx - cB.cx;
+  const dy = cA.cy - cB.cy;
+  const rr = cA.r + cB.r;
+  return dx * dx + dy * dy <= rr * rr;
+}
+
+// Closest point on the AABB to the circle center must be within the radius.
+export function intersectCircleAABB(c, rect) {
+  const nx = Math.max(rect.x, Math.min(c.cx, rect.x + rect.w));
+  const ny = Math.max(rect.y, Math.min(c.cy, rect.y + rect.h));
+  const dx = c.cx - nx;
+  const dy = c.cy - ny;
+  return dx * dx + dy * dy <= c.r * c.r;
 }

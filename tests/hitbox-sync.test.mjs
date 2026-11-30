@@ -45,7 +45,7 @@ test('per-character hitbox geometry comes from data/hitboxes.js', () => {
   // hurtboxes / pushboxes / projectile spawns
   assert.equal(getHurtboxSpec('squid').standing[0].name, 'mantle');
   assert.equal(getPushboxSpec('palmtree').w, 48);
-  assert.equal(getProjectileSpawn('squid').y, -123);
+  assert.equal(getProjectileSpawn('squid').y, -76); // hand height: low enough to clash with other fireballs
   assert.equal(getProjectileSpawn('dragon').x, 92); // default
 });
 
