@@ -55,11 +55,18 @@ export class BattleScene extends Phaser.Scene {
 
     // 3. Input sources: local keyboard/pad → bitfields, AI for CPU/TRAINING.
     // In online play only OUR side's source feeds the NetLoop (host=P1 keys,
-    // guest=P2 keys); the remote peer's bitfields arrive over the DataChannel.
+    // guest=P2 keys + P1 keys); the remote peer's bitfields arrive over the
+    // DataChannel.
     this.p1Source = new LocalInputSource(this, GAME_CONFIG.P1_KEYS, { virtual: true, hotkeys: true });
     // virtual: true so the pad can also drive P2 when we are the online guest
     // (its virtualInput stays all-false in local PVP — the pad targets P1 there).
-    this.p2LocalSource = new LocalInputSource(this, GAME_CONFIG.P2_KEYS, { virtual: true });
+    // Online guest (P2): the P1 controls (WASD + J/U/K/I/O/L/Space) work on top
+    // of the P2 layout, so player 2 can play with the player 1 controls too.
+    const isOnlineGuest = !!(this.online && !this.online.netLoop.isHost);
+    this.p2LocalSource = new LocalInputSource(this, GAME_CONFIG.P2_KEYS, {
+      virtual: true,
+      extraKeyMaps: isOnlineGuest ? [GAME_CONFIG.P1_KEYS] : [],
+    });
     this.aiSource = new AISource();
 
     this.cameraController = new CameraController(this);

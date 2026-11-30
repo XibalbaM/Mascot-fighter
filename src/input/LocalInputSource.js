@@ -13,7 +13,10 @@ export class LocalInputSource {
   // keyMap: GAME_CONFIG.P1_KEYS or P2_KEYS. opts.virtual: also read the
   // scene's virtual pad (P1 only). opts.hotkeys: handle KeyP/KeyR (P1 only,
   // so they don't fire twice when two sources are alive).
-  constructor(scene, keyMap, { virtual = false, hotkeys = false } = {}) {
+  // opts.extraKeyMaps: additional key maps whose codes ALSO drive the same
+  // actions — the online guest gets GAME_CONFIG.P1_KEYS on top of P2_KEYS,
+  // so player 2 can use the player 1 controls too.
+  constructor(scene, keyMap, { virtual = false, hotkeys = false, extraKeyMaps = [] } = {}) {
     this.scene = scene;
     this.keyMap = keyMap;
     this.useVirtual = virtual;
@@ -31,8 +34,10 @@ export class LocalInputSource {
       ALT_LIGHT_KICK: 'lightKick', ALT_HEAVY_KICK: 'heavyKick',
       ALT_FIREBALL: 'fireball', ALT_UPPERCUT: 'uppercut',
     };
-    for (const [mapKey, bitName] of Object.entries(map)) {
-      if (keyMap[mapKey]) this.codeToBit[keyMap[mapKey]] = INPUT_BITS[bitName];
+    for (const km of [keyMap, ...extraKeyMaps]) {
+      for (const [mapKey, bitName] of Object.entries(map)) {
+        if (km[mapKey]) this.codeToBit[km[mapKey]] = INPUT_BITS[bitName];
+      }
     }
 
     // Virtual pad state (written by VirtualControls)
