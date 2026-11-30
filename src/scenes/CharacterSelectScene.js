@@ -54,7 +54,7 @@ export class CharacterSelectScene extends Phaser.Scene {
     const H = this.height;
 
     // Dark cyber arcade background
-    const bg = this.add.rectangle(0, 0, W, H, 0x0c0b1e).setOrigin(0);
+    this.add.rectangle(0, 0, W, H, 0x0c0b1e).setOrigin(0);
 
     const graphics = this.add.graphics();
     graphics.lineStyle(1, 0x1e1838, 0.4);
@@ -294,7 +294,7 @@ export class CharacterSelectScene extends Phaser.Scene {
     const W = this.width;
 
     const cols = 4;
-    const rows = 2;
+
     const slotSpacing = 80;
     const rowSpacing = 76;
     const shelfW = 380;
@@ -573,7 +573,7 @@ export class CharacterSelectScene extends Phaser.Scene {
       } else {
         // presentation-side seed (the sim RNG is seeded from it via hello)
         const seed = (Math.random() * 0xFFFFFFFF) >>> 0;
-        const { netLoop, code } = await hostOnline({
+        const { netLoop } = await hostOnline({
           p1CharId: p1Char,
           p2CharId: p2Char,
           seed,

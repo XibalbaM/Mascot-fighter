@@ -13,8 +13,7 @@ import { dirname, join } from 'node:path';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src');
-const { TICK_MS } = await import(`${SRC}/sim/constants.js`);
-const { createMatchState, PHASE } = await import(`${SRC}/sim/match.js`);
+const { createMatchState } = await import(`${SRC}/sim/match.js`);
 const { LocalLoop } = await import(`${SRC}/sim/loop.js`);
 const { hashState } = await import(`${SRC}/sim/serialize.js`);
 const { encodeInput } = await import(`${SRC}/sim/input.js`);

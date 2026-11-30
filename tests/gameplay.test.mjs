@@ -15,10 +15,10 @@ import { dirname, join } from 'node:path';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src');
-const { TICK_MS, msToTicks } = await import(`${SRC}/sim/constants.js`);
+const { TICK_MS } = await import(`${SRC}/sim/constants.js`);
 const { createMatchState, stepMatch, restartMatch, PHASE } = await import(`${SRC}/sim/match.js`);
 const { ATTACK_DATA, hurtBoxes, triggerDefeat, FIGHTER_STATE } = await import(`${SRC}/sim/fighter.js`);
-const { createProjectileState, stepProjectile, projectileHitbox } = await import(`${SRC}/sim/projectile.js`);
+const { createProjectileState, stepProjectile } = await import(`${SRC}/sim/projectile.js`);
 const { INPUT_BITS } = await import(`${SRC}/sim/input.js`);
 const { hashState } = await import(`${SRC}/sim/serialize.js`);
 const { GAME_CONFIG } = await import(`${SRC}/config.js`);
@@ -107,7 +107,7 @@ test('standing block: mid hit is blocked, chip damage only, blockstun applied', 
 test('guard rules: low beats standing block, overhead beats crouch block', () => {
   // crouching light kick is 'low': standing (non-crouch) block does NOT block it
   const m = freshMatch();
-  const [p1, p2] = m.fighters;
+  const p2 = m.fighters[1];
   place(m, 500, 560);
   const hpBefore = p2.health;
   // p1 crouches + light kick (low); p2 holds back standing
@@ -120,7 +120,7 @@ test('guard rules: low beats standing block, overhead beats crouch block', () =>
 
 test('chip damage can KO: guard at 1 HP -> DEFEAT -> round point for the attacker', () => {
   const m = freshMatch();
-  const [p1, p2] = m.fighters;
+  const p2 = m.fighters[1];
   place(m, 500, 560);
   p2.health = 1;
   stepMatch(m, B.lightPunch, B.right); // blocked, but chip >= 1
@@ -142,7 +142,7 @@ test('chip damage can KO: guard at 1 HP -> DEFEAT -> round point for the attacke
 test('match flow: 2 round wins -> MATCH_OVER -> auto restart with reset wins', () => {
   const m = freshMatch();
   m.wins = [1, 0];
-  const [p1, p2] = m.fighters;
+  const p2 = m.fighters[1];
   place(m, 500, 560);
   p2.health = 1;
   stepMatch(m, B.lightPunch, B.right);
@@ -252,7 +252,6 @@ test('facing auto-flips toward the opponent when grounded', () => {
 
 test('fireball: spawns at the anim release frame, flies at 460 px/s, dies at bounds, damages on hit', () => {
   const m = freshMatch();
-  const p1 = m.fighters[0];
   stepMatch(m, B.fireball, 0);
   let spawned = -1;
   for (let t = 0; t < 30; t++) {
@@ -310,7 +309,7 @@ test('super: consumes 100% meter, invincible, screen flash events', () => {
 
 test('special cancel: melee hit into uppercut during the active window', () => {
   const m = freshMatch();
-  const [p1, p2] = m.fighters;
+  const p1 = m.fighters[0];
   place(m, 500, 560);
   stepMatch(m, B.lightPunch, 0);
   let canceled = false;

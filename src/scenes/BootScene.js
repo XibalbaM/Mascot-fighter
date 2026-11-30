@@ -7,7 +7,7 @@ export class BootScene extends Phaser.Scene {
   }
 
   create() {
-    const loadingText = this.add.text(this.scale.width / 2, this.scale.height / 2, 'SYNTHESIZING ARCADE RETRO TEXTURES...', {
+    this.add.text(this.scale.width / 2, this.scale.height / 2, 'SYNTHESIZING ARCADE RETRO TEXTURES...', {
       fontFamily: '"Press Start 2P"',
       fontSize: '12px',
       color: '#ff4757'

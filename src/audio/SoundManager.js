@@ -20,7 +20,7 @@ export class SoundManager {
         this.masterGain.gain.setValueAtTime(0.4, this.ctx.currentTime);
         this.masterGain.connect(this.ctx.destination);
       }
-    } catch (e) {
+    } catch {
       // Audio not supported or blocked
     }
   }

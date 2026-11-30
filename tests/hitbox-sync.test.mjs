@@ -12,7 +12,7 @@ const SRC = join(ROOT, 'src');
 const { ANIMATIONS } = await import(`${SRC}/data/animations.js`);
 const { getAttackHitbox, getHurtboxSpec, getPushboxSpec, getProjectileSpawn } = await import(`${SRC}/data/hitboxes.js`);
 const { ATTACK_DATA, createFighterState, hurtBoxes, pushBox, activeHitboxWorld } = await import(`${SRC}/sim/fighter.js`);
-const { msToTicks, TICK_MS } = await import(`${SRC}/sim/constants.js`);
+const { msToTicks } = await import(`${SRC}/sim/constants.js`);
 const { createMatchState, stepMatch, PHASE } = await import(`${SRC}/sim/match.js`);
 const { INPUT_BITS } = await import(`${SRC}/sim/input.js`);
 
@@ -84,9 +84,9 @@ test('integration: active hitbox in world coords matches the per-char geometry w
     if (!f.currentAttack && endedAt < 0) endedAt = m.tick;
   }
   const atk = ATTACK_DATA.standing.lightPunch;
-  // attack started at the tick of the LP press; active must begin at startup ticks later
-  const startTick = activeAt - atk.startup; // startup ticks at factor 1 (palmtree attackSpeed 50 -> factor 1.0)
   assert.ok(activeAt > 0 && endedAt > activeAt, 'attack went active then ended');
+  // palmtree attackSpeedFactor is 1.0, so windows are unscaled: active+recovery ticks from active start to attack end
+  assert.equal(endedAt - activeAt, atk.active + atk.recovery, 'active+recovery windows match anim hitFrames');
   // while active, the world hitbox equals feet origin + per-char box (facing 1)
   stepMatch(m, 0, 0); // no-op safe
   const box = getAttackHitbox('palmtree', 'standing', 'lightPunch');

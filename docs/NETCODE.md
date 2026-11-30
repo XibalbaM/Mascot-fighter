@@ -272,9 +272,9 @@ ship Phaser there). Listens on `PORT` (env, default `8080`).
 
 ## 10. Verification gate before "online play" is done
 
-- [ ] `pnpm build` + `pnpm test` green in CI.
-- [ ] Determinism test: 10k ticks, two runs, same seed/inputs → identical hashes.
-- [ ] Snapshot/restore mid-match → identical hashes afterwards.
-- [ ] Two browsers, room code flow, full match with matching checksums every second.
-- [ ] Kill one tab mid-match → other side gets banner + clean return to menu.
-- [ ] Input delay measured at ~50 ms RTT stays playable at `INPUT_DELAY_TICKS = 2`.
+- [x] `pnpm build` + `pnpm test` green in CI — `.github/workflows/ci.yml` (build + full `node --test` suite + server check).
+- [x] Determinism test: 10k ticks, two runs, same seed/inputs → identical hashes — `tests/determinism.test.mjs` (also compares the full event stream).
+- [x] Snapshot/restore mid-match → identical hashes afterwards — `tests/determinism.test.mjs` (snapshot at tick 5000, resume from the clone).
+- [ ] Two browsers, room code flow, full match with matching checksums every second — manual, see `docs/VERIFY-ONLINE.md`. (Headless equivalent green: `tests/e2e-online.test.mjs` runs the full stack over a real signaling server.)
+- [ ] Kill one tab mid-match → other side gets banner + clean return to menu — manual, see `docs/VERIFY-ONLINE.md`. (Headless equivalent green: disconnect path in `tests/e2e-online.test.mjs` + `tests/netloop.test.mjs`.)
+- [x] Input delay at ~50 ms RTT stays in sync at `INPUT_DELAY_TICKS = 2` — `tests/netloop.test.mjs` "50 ms RTT" (real-time-driven lockstep over a 25 ms one-way latency channel, checksums match, no desync). Playability/feel check is manual in `docs/VERIFY-ONLINE.md`.

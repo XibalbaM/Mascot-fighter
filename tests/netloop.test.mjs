@@ -210,3 +210,73 @@ test('garbage on the channel closes the connection (protocol validation)', () =>
   cb.other.onmessage?.('this is not json');
   assert.equal(events.a.left, 1, 'host closed on invalid message');
 });
+
+// Channel with one-way latency (setTimeout delivery) to simulate network RTT.
+class LatencyChannel {
+  constructor(delayMs) {
+    this.delay = delayMs;
+    this.other = null;
+    this.onmessage = null;
+    this.onopen = null;
+    this.onclose = null;
+    this.open = true;
+  }
+  pair(o) {
+    this.other = o;
+    o.other = this;
+    queueMicrotask(() => { this.onopen?.(); o.onopen?.(); });
+  }
+  send(str) {
+    const o = this.other;
+    if (!o) return;
+    setTimeout(() => { if (this.open && o.open) o.onmessage?.(str); }, this.delay);
+  }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.onclose?.();
+    const o = this.other;
+    if (o && o.open) { o.open = false; setTimeout(() => o.onclose?.(), this.delay); }
+  }
+}
+
+test('50 ms RTT: lockstep stays in sync with INPUT_DELAY_TICKS=2 (the delay covers the RTT)', { timeout: 20000 }, async () => {
+  // 25 ms one-way = 50 ms RTT, the §10 gate scenario
+  const ca = new LatencyChannel(25);
+  const cb = new LatencyChannel(25);
+  const events = { desync: 0 };
+  const a = new NetLoop({
+    channel: ca, isHost: true, seed: 31337, p1CharId: 'dragon', p2CharId: 'phoenix',
+    localSource: scriptedSource(scriptA),
+    onDesync: () => { events.desync++; },
+  });
+  const b = new NetLoop({
+    channel: cb, isHost: false,
+    localSource: scriptedSource(scriptB),
+    onDesync: () => { events.desync++; },
+  });
+  ca.pair(cb);
+  await new Promise(r => setTimeout(r, 0));
+
+  // Drive with REAL elapsed time (like a browser rAF): the sim clock tracks
+  // wall time, and the 25 ms one-way latency (50 ms RTT) applies to messages.
+  let last = Date.now();
+  for (let i = 0; i < 400; i++) {
+    await new Promise(r => setTimeout(r, 5));
+    const now = Date.now();
+    const dt = now - last;
+    last = now;
+    a.update(dt);
+    b.update(dt);
+  }
+
+  // ~2.4 s of real time -> ~144 ticks at 60 Hz; allow stutter from the RTT
+  assert.ok(a.match.tick >= 100 && b.match.tick >= 100, `both advanced in real time under 50 ms RTT (a=${a.match.tick}, b=${b.match.tick})`);
+  assert.ok(Math.abs(a.match.tick - b.match.tick) <= INPUT_DELAY_TICKS + 3, 'within the delay window + small stutter');
+  for (const t of [60, 120]) {
+    if (a.localHashes.has(t) && b.localHashes.has(t)) {
+      assert.equal(a.localHashes.get(t), b.localHashes.get(t), `hash match at tick ${t} over 50 ms RTT`);
+    }
+  }
+  assert.equal(events.desync, 0, 'no desync under latency');
+});

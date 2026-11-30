@@ -16,7 +16,7 @@ const { SignalingClient } = await import(`${ROOT}/src/net/SignalingClient.js`);
 const { NetLoop } = await import(`${ROOT}/src/net/NetLoop.js`);
 const { encodeInput } = await import(`${ROOT}/src/sim/input.js`);
 const { createEmptyInput } = await import(`${ROOT}/src/sim/fighter.js`);
-const { INPUT_DELAY_TICKS, CHECKSUM_INTERVAL_TICKS, TICK_MS } = await import(`${ROOT}/src/sim/constants.js`);
+const { INPUT_DELAY_TICKS, TICK_MS } = await import(`${ROOT}/src/sim/constants.js`);
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
