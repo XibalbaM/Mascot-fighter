@@ -1,5 +1,13 @@
 import { GAME_CONFIG } from '../config.js';
 
+// True on phones/tablets (and touch-screen laptops): used to show the
+// virtual pad ("visual mode") by default instead of hidden.
+export function isTouchDevice() {
+  return (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
+    || ('ontouchstart' in window)
+    || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+}
+
 export class VirtualControls {
   // inputSource: the LocalInputSource whose virtualInput the pad writes to
   // (p1Source locally; the online guest's p2LocalSource — see BattleScene).
@@ -56,19 +64,76 @@ export class VirtualControls {
       this.container.add([bg, txt]);
     };
 
-    // D-Pad (Left side)
-    const dpadX = 110;
-    const dpadY = H - 90;
-    const btnSize = 44;
+    // Joystick (left side): an analog stick quantized to the 4 directions.
+    // The whole pad container is scrollFactor(0), so the stick center is at
+    // fixed game coords (joyX, joyY) and pointer.x/y (canvas coords) can be
+    // compared to it directly, camera scroll included.
+    const joyX = 110;
+    const joyY = H - 90;
+    const joyRadius = 55;    // base radius
+    const knobRadius = 24;   // stick radius
+    const deadzone = 12;     // radial px around the center that count as neutral
 
-    // Up (Jump)
-    makeBtn(dpadX, dpadY - btnSize, btnSize, btnSize, '▲', 0x2f3542, () => vInput.up = true, () => vInput.up = false);
-    // Down (Crouch)
-    makeBtn(dpadX, dpadY + btnSize, btnSize, btnSize, '▼', 0x2f3542, () => vInput.down = true, () => vInput.down = false);
-    // Left (Back)
-    makeBtn(dpadX - btnSize, dpadY, btnSize, btnSize, '◀', 0x2f3542, () => vInput.left = true, () => vInput.left = false);
-    // Right (Forward)
-    makeBtn(dpadX + btnSize, dpadY, btnSize, btnSize, '▶', 0x2f3542, () => vInput.right = true, () => vInput.right = false);
+    const base = this.scene.add.circle(joyX, joyY, joyRadius, 0x2f3542, 0.65).setScrollFactor(0);
+    base.setStrokeStyle(2, 0xffffff, 0.8);
+    base.setInteractive({ useHandCursor: true });
+
+    const knob = this.scene.add.circle(joyX, joyY, knobRadius, 0x57606f, 0.9).setScrollFactor(0);
+    knob.setStrokeStyle(2, 0xffffff, 0.8);
+
+    this.container.add([base, knob]);
+
+    // 8-way quantization from a radial deadzone: a diagonal push lands in a
+    // diagonal sector and presses BOTH keys (combos like down-forward, and a
+    // smoother feel — no per-axis dead gap at 45°).
+    const setDirs = (dx, dy) => {
+      if (Math.hypot(dx, dy) < deadzone) {
+        vInput.up = vInput.down = vInput.left = vInput.right = false;
+        return;
+      }
+      const sector = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)); // -4..4, +y = down
+      vInput.right = sector >= -1 && sector <= 1;
+      vInput.down = sector >= 1 && sector <= 3;
+      vInput.left = Math.abs(sector) >= 3;
+      vInput.up = sector <= -1 && sector >= -3;
+    };
+
+    let joyPointer = null; // pointer currently holding the stick
+
+    const moveKnob = (pointer) => {
+      let dx = pointer.x - joyX;
+      let dy = pointer.y - joyY;
+      const dist = Math.hypot(dx, dy);
+      const max = joyRadius - knobRadius;
+      if (dist > max) {
+        dx = (dx / dist) * max;
+        dy = (dy / dist) * max;
+      }
+      knob.setPosition(joyX + dx, joyY + dy);
+      setDirs(dx, dy);
+    };
+
+    const releaseJoy = (pointer) => {
+      if (joyPointer !== pointer) return;
+      joyPointer = null;
+      base.setFillStyle(0x2f3542, 0.65);
+      knob.setPosition(joyX, joyY);
+      setDirs(0, 0);
+    };
+
+    base.on('pointerdown', (pointer) => {
+      joyPointer = pointer;
+      base.setFillStyle(0x2f3542, 0.95);
+      moveKnob(pointer);
+    });
+
+    // Track the grabbing pointer scene-wide: the stick must keep following
+    // the finger even when it leaves the base circle, until release.
+    this.scene.input.on('pointermove', (pointer) => {
+      if (joyPointer === pointer) moveKnob(pointer);
+    });
+    this.scene.input.on('pointerup', releaseJoy);
+    this.scene.input.on('pointerupoutside', releaseJoy);
 
     // Action Buttons (Right side - 6 Button Arcade Layout + Super)
     const actX = GAME_CONFIG.WIDTH - 190;

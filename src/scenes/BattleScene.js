@@ -12,7 +12,7 @@ import { FighterView } from '../view/FighterView.js';
 import { ProjectileView } from '../view/ProjectileView.js';
 import { HUD } from '../ui/HUD.js';
 import { DebugOverlay } from '../ui/DebugOverlay.js';
-import { VirtualControls } from '../ui/VirtualControls.js';
+import { VirtualControls, isTouchDevice } from '../ui/VirtualControls.js';
 
 // BattleScene is now a thin presentation layer over the pure sim (src/sim/):
 // it owns a fixed-tick accumulator, samples input sources once per tick,
@@ -104,6 +104,8 @@ export class BattleScene extends Phaser.Scene {
     // p1Source in local modes, netLoop.localSource in online play (the guest
     // plays P2, so its pad must drive p2LocalSource).
     this.virtualControls = new VirtualControls(this, this.online ? this.online.netLoop.localSource : this.p1Source);
+    // Visual mode (virtual pad) is ON by default on touch/mobile devices.
+    if (isTouchDevice()) this.virtualControls.toggle();
 
     // Link global HTML buttons to game controls
     this.setupHtmlButtons();
@@ -226,6 +228,8 @@ export class BattleScene extends Phaser.Scene {
     }
 
     if (btnTouch) {
+      // reflect the initial state (on by default on touch devices)
+      btnTouch.classList.toggle('active', this.virtualControls.visible);
       btnTouch.onclick = () => {
         this.virtualControls.toggle();
         btnTouch.classList.toggle('active', this.virtualControls.visible);
