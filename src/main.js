@@ -4,6 +4,7 @@ import { BootScene } from './scenes/BootScene.js';
 import { CharacterSelectScene } from './scenes/CharacterSelectScene.js';
 import { BattleScene } from './scenes/BattleScene.js';
 import { soundManager } from './audio/SoundManager.js';
+import { initPanels } from './ui/panels.js';
 
 const phaserConfig = {
   type: Phaser.AUTO,
@@ -25,6 +26,7 @@ const phaserConfig = {
 window.addEventListener('DOMContentLoaded', () => {
   const game = new Phaser.Game(phaserConfig);
   window.__MASCOT_FIGHTER_GAME__ = game;
+  initPanels();
 
   const unlockAudio = () => {
     soundManager.unlock();

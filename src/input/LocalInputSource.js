@@ -1,4 +1,6 @@
 import { INPUT_BITS } from '../sim/input.js';
+import { GAME_CONFIG } from '../config.js';
+import { loadMaps, mergeKeyMap } from './KeymapStore.js';
 
 // Local device (keyboard / virtual pad) → 11-bit per-tick bitfields.
 // Presentation-side source (docs/NETCODE.md §5): it owns the window listeners
@@ -18,7 +20,14 @@ export class LocalInputSource {
   // so player 2 can use the player 1 controls too.
   constructor(scene, keyMap, { virtual = false, hotkeys = false, extraKeyMaps = [] } = {}) {
     this.scene = scene;
-    this.keyMap = keyMap;
+    // Apply persisted remapping (controls menu) over the default key maps.
+    // Falls back to reference identity when no explicit mapId is given.
+    const maps = loadMaps();
+    const resolve = (km) =>
+      km === GAME_CONFIG.P1_KEYS ? mergeKeyMap(km, maps.P1)
+      : km === GAME_CONFIG.P2_KEYS ? mergeKeyMap(km, maps.P2)
+      : km;
+    this.keyMap = resolve(keyMap);
     this.useVirtual = virtual;
     this.keyState = {};
     this.latchedBits = 0;
@@ -34,7 +43,7 @@ export class LocalInputSource {
       ALT_LIGHT_KICK: 'lightKick', ALT_HEAVY_KICK: 'heavyKick',
       ALT_FIREBALL: 'fireball', ALT_UPPERCUT: 'uppercut',
     };
-    for (const km of [keyMap, ...extraKeyMaps]) {
+    for (const km of [this.keyMap, ...extraKeyMaps.map(resolve)]) {
       for (const [mapKey, bitName] of Object.entries(map)) {
         if (km[mapKey]) this.codeToBit[km[mapKey]] = INPUT_BITS[bitName];
       }

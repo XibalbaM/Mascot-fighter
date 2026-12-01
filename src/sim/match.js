@@ -32,7 +32,7 @@ const NO_PHASE_END = Number.MAX_SAFE_INTEGER;
 
 const START_X_OFFSET = 160;
 
-export function createMatchState({ seed, p1CharId, p2CharId, mode = 'CPU' }) {
+export function createMatchState({ seed, p1CharId, p2CharId, mode = 'CPU', roundsToWin = GAME_CONFIG.ROUNDS_TO_WIN }) {
   const state = {
     version: 1,
     tick: 0,
@@ -42,6 +42,7 @@ export function createMatchState({ seed, p1CharId, p2CharId, mode = 'CPU' }) {
     phasePayload: null, // serializable per-phase data, e.g. { winner, loser, reason }
     round: 1,
     wins: [0, 0],
+    roundsToWin, // best-of: first to this many round wins takes the match (BO3 = 2)
     timerTicks: GAME_CONFIG.ROUND_TIME * TICK_RATE,
     hitstopTicks: 0,
     fighters: [
@@ -77,7 +78,7 @@ export function startRound(m) {
   m.projectiles = [];
 
   // Announce Round
-  const roundLabel = (m.wins[0] === GAME_CONFIG.ROUNDS_TO_WIN - 1 && m.wins[1] === GAME_CONFIG.ROUNDS_TO_WIN - 1)
+  const roundLabel = (m.wins[0] === m.roundsToWin - 1 && m.wins[1] === m.roundsToWin - 1)
     ? 'FINAL ROUND'
     : `ROUND ${m.round}`;
   m.events.push({ t: 'sound', name: 'roundFight' });
@@ -169,7 +170,7 @@ function advancePhase(m) {
       const { winner, reason } = m.phasePayload;
       if (reason === 'ko') {
         triggerVictory(m.fighters[winner], m);
-        if (m.wins[winner] >= GAME_CONFIG.ROUNDS_TO_WIN) {
+        if (m.wins[winner] >= m.roundsToWin) {
           // Match Over!
           m.phase = PHASE.MATCH_OVER;
           m.phasePayload = { winner };
@@ -183,7 +184,7 @@ function advancePhase(m) {
         }
       } else {
         // 'timeover' | 'doubleko': nobody scores on a draw; next round or match restart
-        if (m.wins[0] >= GAME_CONFIG.ROUNDS_TO_WIN || m.wins[1] >= GAME_CONFIG.ROUNDS_TO_WIN) {
+        if (m.wins[0] >= m.roundsToWin || m.wins[1] >= m.roundsToWin) {
           restartMatch(m);
         } else {
           m.round++;

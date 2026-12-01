@@ -5,9 +5,9 @@ import { ParticleManager } from '../entities/ParticleManager.js';
 import { LocalInputSource } from '../input/LocalInputSource.js';
 import { AISource } from '../ai/AISource.js';
 import { CameraController } from '../systems/CameraController.js';
-import { TICK_RATE } from '../sim/constants.js';
 import { LocalLoop } from '../sim/loop.js';
-import { createMatchState, restartMatch as simRestartMatch } from '../sim/match.js';
+import { createMatchState, restartMatch as simRestartMatch, PHASE } from '../sim/match.js';
+import { loadRatings, saveRatings, applyMatchResult } from '../elo.js';
 import { FighterView } from '../view/FighterView.js';
 import { ProjectileView } from '../view/ProjectileView.js';
 import { HUD } from '../ui/HUD.js';
@@ -28,6 +28,15 @@ export class BattleScene extends Phaser.Scene {
     this.p1CharId = data?.p1CharId || 'dragon';
     this.p2CharId = data?.p2CharId || 'phoenix';
     this.gameMode = data?.gameMode || 'CPU'; // 'CPU', 'PVP', 'TRAINING', 'ONLINE'
+    // Cosmetic picks from the select screen (local modes; online v1 uses defaults)
+    this.p1Skin = data?.p1Skin ?? 0;
+    this.p2Skin = data?.p2Skin ?? 0;
+    this.stageId = data?.stageId || 'sunset';
+    this.roundsToWin = data?.roundsToWin ?? GAME_CONFIG.ROUNDS_TO_WIN;
+    // Match win counter (matches won, not rounds) — lives on the scene so it
+    // survives in-battle rematches, resets when coming back from the select screen.
+    this.matchWins = [0, 0];
+    this._prevPhase = null;
     // Online play: a ready NetLoop (see src/net/online.js) drives the match in
     // lockstep; the match state appears when the host's hello arrives.
     this.online = data?.online || null; // { netLoop }
@@ -79,6 +88,7 @@ export class BattleScene extends Phaser.Scene {
       nl.onDesync = () => this.onOnlineDesync();
       nl.onPeerLeft = () => this.onOnlinePeerLeft();
       this.match = null;
+      this.fighterSkins = ['', '']; // online v1: default skin both sides
       this.fighterViews = null;
       this.projViews = new Map();
     } else {
@@ -88,10 +98,14 @@ export class BattleScene extends Phaser.Scene {
         p1CharId: this.p1CharId,
         p2CharId: this.p2CharId,
         mode: this.gameMode,
+        roundsToWin: this.roundsToWin,
       });
+      // Skin suffix per fighter index ('' or '_s2') — cosmetic only, the sim
+      // only knows charId, so online peers never desync over skins.
+      this.fighterSkins = [this.p1Skin ? '_s2' : '', this.p2Skin ? '_s2' : ''];
       this.fighterViews = [
-        new FighterView(this, this.match.fighters[0]),
-        new FighterView(this, this.match.fighters[1]),
+        new FighterView(this, this.match.fighters[0], this.fighterSkins[0]),
+        new FighterView(this, this.match.fighters[1], this.fighterSkins[1]),
       ];
       this.projViews = new Map(); // ProjectileState -> ProjectileView
 
@@ -130,6 +144,8 @@ export class BattleScene extends Phaser.Scene {
       this.p1Source?.destroy();
       this.p2LocalSource?.destroy();
       if (this.online) this.online.netLoop.leave();
+      const modeGroup = document.getElementById('mode-group');
+      if (modeGroup) modeGroup.classList.remove('disabled');
     });
   }
 
@@ -147,33 +163,41 @@ export class BattleScene extends Phaser.Scene {
   ensureViews(m) {
     if (this.fighterViews) return;
     this.fighterViews = [
-      new FighterView(this, m.fighters[0]),
-      new FighterView(this, m.fighters[1]),
+      new FighterView(this, m.fighters[0], this.fighterSkins?.[0] || ''),
+      new FighterView(this, m.fighters[1], this.fighterSkins?.[1] || ''),
     ];
   }
 
   returnToCharSelect() {
-    this.scene.start('CharacterSelectScene', { gameMode: this.gameMode });
+    this.scene.start('CharacterSelectScene', {
+      gameMode: this.gameMode,
+      roundsToWin: this.roundsToWin,
+      stageId: this.stageId,
+    });
   }
 
   createStage() {
+    const t = this.stageId || 'sunset';
     // Parallax Sky & Skyline
-    this.bgSky = this.add.image(0, 0, 'stage_sky').setOrigin(0, 0);
+    this.bgSky = this.add.image(0, 0, `stage_${t}_sky`).setOrigin(0, 0);
     this.bgSky.setScrollFactor(0.25, 1.0);
 
     // Parallax Midground Pagoda / Arena
-    this.bgMid = this.add.image(0, 0, 'stage_mid').setOrigin(0, 0);
+    this.bgMid = this.add.image(0, 0, `stage_${t}_mid`).setOrigin(0, 0);
     this.bgMid.setScrollFactor(0.65, 1.0);
 
     // Foreground Floor
-    this.floor = this.add.image(0, GAME_CONFIG.GROUND_Y - 4, 'stage_floor').setOrigin(0, 0);
+    this.floor = this.add.image(0, GAME_CONFIG.GROUND_Y - 4, `stage_${t}_floor`).setOrigin(0, 0);
     this.floor.setDepth(2);
   }
 
   setupHtmlButtons() {
-    const btnCpu = document.getElementById('btn-mode-cpu');
-    const btn2p = document.getElementById('btn-mode-2p');
-    const btnDummy = document.getElementById('btn-mode-dummy');
+    // The game-mode selector lives ONLY on the character select screen (the
+    // old duplicate that switched mode mid-match is gone): while a battle is
+    // running, the mode buttons are disabled and dimmed.
+    const modeGroup = document.getElementById('mode-group');
+    if (modeGroup) modeGroup.classList.add('disabled');
+
     const btnHitboxes = document.getElementById('btn-hitboxes');
     const btnScanlines = document.getElementById('btn-scanlines');
     const btnTouch = document.getElementById('btn-touch');
@@ -183,39 +207,6 @@ export class BattleScene extends Phaser.Scene {
     if (btnCharSelect) {
       btnCharSelect.onclick = () => {
         this.returnToCharSelect();
-      };
-    }
-
-    const setModeActive = (activeBtn) => {
-      [btnCpu, btn2p, btnDummy].forEach(b => b?.classList.remove('active'));
-      activeBtn?.classList.add('active');
-    };
-
-    const setMode = (mode, banner, sub, color) => {
-      if (this.online) return; // mode is fixed in online play
-      this.gameMode = mode;
-      this.match.mode = mode;
-      this.ui.showBanner(banner, sub, color, 800);
-    };
-
-    if (btnCpu) {
-      btnCpu.onclick = () => {
-        setModeActive(btnCpu);
-        setMode('CPU', 'MODE: P1 vs CPU', '', '#ffa502');
-      };
-    }
-
-    if (btn2p) {
-      btn2p.onclick = () => {
-        setModeActive(btn2p);
-        setMode('PVP', 'MODE: 2 PLAYERS', 'LOCAL MATCH', '#2ed573');
-      };
-    }
-
-    if (btnDummy) {
-      btnDummy.onclick = () => {
-        setModeActive(btnDummy);
-        setMode('TRAINING', 'MODE: TRAINING DUMMY', 'INFINITE HEALTH', '#70a1ff');
       };
     }
 
@@ -277,6 +268,21 @@ export class BattleScene extends Phaser.Scene {
 
   // Presentation: sync views from sim state once per rendered frame
   syncPresentation(m, delta) {
+    // Match-over bookkeeping: count matches won (not rounds) and update the
+    // local ELO ladder once per finished match (local modes only).
+    if (m.phase === PHASE.MATCH_OVER && this._prevPhase !== PHASE.MATCH_OVER) {
+      const w = m.phasePayload?.winner;
+      if (w === 0 || w === 1) {
+        this.matchWins[w]++;
+        if (!this.online) {
+          const ratings = loadRatings();
+          const next = applyMatchResult(ratings, w);
+          saveRatings(next);
+        }
+      }
+    }
+    this._prevPhase = m.phase;
+
     this.fighterViews[0].sync(m.fighters[0]);
     this.fighterViews[1].sync(m.fighters[1]);
     // Freeze animations exactly while the sim is in hitstop
@@ -287,7 +293,7 @@ export class BattleScene extends Phaser.Scene {
 
     const frameDt = Math.min(delta, 50); // clamp to avoid huge camera jumps
     this.cameraController.update(m.fighters[0], m.fighters[1], frameDt);
-    this.ui.update(m.fighters[0], m.fighters[1], m.timerTicks / TICK_RATE);
+    this.ui.update(m);
     this.debugOverlay.update(m.fighters[0], m.fighters[1], m.projectiles);
   }
 
@@ -302,6 +308,15 @@ export class BattleScene extends Phaser.Scene {
         case 'anim':
           this.fighterViews[e.f].play(e.name, e.frameRate);
           break;
+        case 'windup': {
+          // Attack preparation cue: brief white flash on the attacker at startup
+          const v = this.fighterViews[e.f];
+          if (v) {
+            v.sprite.setTint(0xffffff);
+            this.time.delayedCall(90, () => v.sprite.clearTint());
+          }
+          break;
+        }
         case 'sound':
           this.playSound(e);
           break;

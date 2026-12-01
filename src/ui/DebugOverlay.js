@@ -1,5 +1,5 @@
 import { pushBox, hurtBoxes, activeHitboxWorld } from '../sim/fighter.js';
-import { projectileHitbox } from '../sim/projectile.js';
+import { projectileCircle } from '../sim/projectile.js';
 
 export class DebugOverlay {
   constructor(scene) {
@@ -36,14 +36,14 @@ export class DebugOverlay {
     this.drawFighterBoxes(p1);
     this.drawFighterBoxes(p2);
 
-    // Draw projectile hitboxes
+    // Draw projectile hitboxes (round)
     projectiles.forEach(p => {
-      const hb = projectileHitbox(p);
-      if (hb) {
+      const c = projectileCircle(p);
+      if (c) {
         this.graphics.lineStyle(2, 0xff0000, 1.0);
         this.graphics.fillStyle(0xff0000, 0.35);
-        this.graphics.fillRect(hb.x, hb.y, hb.w, hb.h);
-        this.graphics.strokeRect(hb.x, hb.y, hb.w, hb.h);
+        this.graphics.fillCircle(c.cx, c.cy, c.r);
+        this.graphics.strokeCircle(c.cx, c.cy, c.r);
       }
     });
 

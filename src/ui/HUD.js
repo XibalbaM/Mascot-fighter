@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { GAME_CONFIG } from '../config.js';
+import { TICK_RATE } from '../sim/constants.js';
 
 export class HUD {
   constructor(scene) {
@@ -76,22 +77,27 @@ export class HUD {
     this.p2HealthBar = this.scene.add.rectangle(W - 35, barY, barWidth, barHeight, 0x2ed573).setOrigin(1, 0.5);
     this.container.add(this.p2HealthBar);
 
-    // 2. ROUND WIN MARKERS (Golden Dots)
+    // 2. ROUND WIN MARKERS (Golden Dots) — rebuilt if the match's roundsToWin
+    // (best-of length, e.g. BO5) differs from the initial one
     this.p1RoundMarkers = [];
-    for (let i = 0; i < GAME_CONFIG.ROUNDS_TO_WIN; i++) {
-      const dot = this.scene.add.circle(40 + i * 18, 64, 5, 0x57606f);
-      dot.setStrokeStyle(1.5, 0xffffff);
-      this.container.add(dot);
-      this.p1RoundMarkers.push(dot);
-    }
-
     this.p2RoundMarkers = [];
-    for (let i = 0; i < GAME_CONFIG.ROUNDS_TO_WIN; i++) {
-      const dot = this.scene.add.circle(W - 40 - i * 18, 64, 5, 0x57606f);
-      dot.setStrokeStyle(1.5, 0xffffff);
-      this.container.add(dot);
-      this.p2RoundMarkers.push(dot);
-    }
+    this.markerCount = 0;
+    this.ensureRoundMarkers(GAME_CONFIG.ROUNDS_TO_WIN);
+
+    // 2b. MATCH WIN COUNTERS (matches won, not rounds — kept by the scene)
+    this.p1WinsText = this.scene.add.text(40, 78, '', {
+      fontFamily: '"Press Start 2P"',
+      fontSize: '8px',
+      color: '#f1c40f'
+    });
+    this.container.add(this.p1WinsText);
+
+    this.p2WinsText = this.scene.add.text(W - 40, 78, '', {
+      fontFamily: '"Press Start 2P"',
+      fontSize: '8px',
+      color: '#f1c40f'
+    }).setOrigin(1, 0);
+    this.container.add(this.p2WinsText);
 
     // 3. CENTER ARCADE TIMER
     this.timerBg = this.scene.add.rectangle(W / 2, 42, 64, 46, 0x130f1c, 0.9).setOrigin(0.5);
@@ -126,12 +132,13 @@ export class HUD {
     });
     this.container.add(this.p1SuperLabel);
 
-    // P2 Super
+    // P2 Super (mirrored like the health bar: anchored at the right edge,
+    // fills from the screen edge toward the center)
     this.p2SuperBg = this.scene.add.rectangle(W - 35, superY, superW, superH, 0x1e1f26).setOrigin(1, 0.5);
     this.p2SuperBg.setStrokeStyle(2, 0x747d8c);
     this.container.add(this.p2SuperBg);
 
-    this.p2SuperBar = this.scene.add.rectangle(W - 35 - superW, superY, 0, superH, 0x3498db).setOrigin(0, 0.5);
+    this.p2SuperBar = this.scene.add.rectangle(W - 35, superY, 0, superH, 0x3498db).setOrigin(1, 0.5);
     this.container.add(this.p2SuperBar);
 
     this.p2SuperLabel = this.scene.add.text(W - 38, superY - 18, 'EX GAUGE', {
@@ -177,8 +184,33 @@ export class HUD {
     this.container.add(this.p2ComboText);
   }
 
-  update(p1, p2, roundTime) {
+  // (Re)build the round win dots for n rounds-to-win (best-of length).
+  ensureRoundMarkers(n) {
+    if (this.markerCount === n) return;
+    const W = this.width;
+    for (const dot of this.p1RoundMarkers) dot.destroy();
+    for (const dot of this.p2RoundMarkers) dot.destroy();
+    this.p1RoundMarkers = [];
+    this.p2RoundMarkers = [];
+    for (let i = 0; i < n; i++) {
+      const dot = this.scene.add.circle(40 + i * 18, 64, 5, 0x57606f);
+      dot.setStrokeStyle(1.5, 0xffffff);
+      this.container.add(dot);
+      this.p1RoundMarkers.push(dot);
+    }
+    for (let i = 0; i < n; i++) {
+      const dot = this.scene.add.circle(W - 40 - i * 18, 64, 5, 0x57606f);
+      dot.setStrokeStyle(1.5, 0xffffff);
+      this.container.add(dot);
+      this.p2RoundMarkers.push(dot);
+    }
+    this.markerCount = n;
+  }
+
+  update(m) {
     const barWidth = 360;
+    const [p1, p2] = m.fighters;
+    const roundTime = m.timerTicks / TICK_RATE;
 
     // Update Timer
     const tVal = Math.max(0, Math.ceil(roundTime));
@@ -206,13 +238,19 @@ export class HUD {
     this.p1LagBar.width = barWidth * (this.p1LagHealth / p1.maxHealth);
     this.p2LagBar.width = barWidth * (this.p2LagHealth / p2.maxHealth);
 
-    // Round Win Dots
+    // Round Win Dots (rebuilt if the best-of length changed)
+    this.ensureRoundMarkers(m.roundsToWin ?? GAME_CONFIG.ROUNDS_TO_WIN);
     this.p1RoundMarkers.forEach((dot, idx) => {
       dot.setFillStyle(idx < p1.wins ? 0xffa502 : 0x57606f);
     });
     this.p2RoundMarkers.forEach((dot, idx) => {
       dot.setFillStyle(idx < p2.wins ? 0xffa502 : 0x57606f);
     });
+
+    // Match win counters (matches, not rounds)
+    const wins = this.scene.matchWins || [0, 0];
+    this.p1WinsText.setText(`MATCHES ${wins[0]}`);
+    this.p2WinsText.setText(`MATCHES ${wins[1]}`);
 
     // Super / EX Meters
     const superW = 280;

@@ -219,7 +219,9 @@ const CHARACTER_PUSHBOXES = {
 const DEFAULT_PROJECTILE_SPAWN = { x: 92, y: -64 };
 const CHARACTER_PROJECTILE_SPAWNS = {
   palmtree: { x: 97, y: -119 }, // coconut at the trunk crown side
-  squid:    { x: 97, y: -123 }  // ink orb at the mantle tip side
+  // ink orb at hand height (not the mantle tip): low enough to clash with
+  // other fireballs and to be jumped over
+  squid:    { x: 97, y: -76 }
 };
 
 // ------------------------------------------------------------------ getters --

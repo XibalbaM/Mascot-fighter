@@ -61,7 +61,8 @@ const RAW_ATTACK_DATA = {
     lightPunch: { animKey: 'crouch_punch', damage: 5, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 180, blockstun: 150, knockbackX: 100, knockbackY: 0, isKnockdown: false, attackType: 'mid' },
     heavyPunch: { animKey: 'crouch_punch', damage: 12, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 260, blockstun: 210, knockbackX: 180, knockbackY: 0, isKnockdown: false, attackType: 'mid' },
     lightKick: { animKey: 'crouch_kick', damage: 6, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 200, blockstun: 170, knockbackX: 110, knockbackY: 0, isKnockdown: false, attackType: 'low' },
-    heavyKick: { animKey: 'crouch_kick', damage: 14, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 320, blockstun: 240, knockbackX: 250, knockbackY: -220, isKnockdown: true, attackType: 'low' }
+    // the sweep (balayage) gets its own longer animation than the light crouch kick
+    heavyKick: { animKey: 'crouch_sweep', damage: 14, hitstop: GAME_CONFIG.HITSTOP.HEAVY, hitstun: 320, blockstun: 240, knockbackX: 250, knockbackY: -220, isKnockdown: true, attackType: 'low' }
   },
   air: {
     lightPunch: { animKey: 'jump_punch', damage: 7, hitstop: GAME_CONFIG.HITSTOP.LIGHT, hitstun: 280, blockstun: 200, knockbackX: 160, knockbackY: 0, isKnockdown: false, attackType: 'overhead' },
@@ -415,6 +416,7 @@ function startAttack(f, stance, key, m) {
 
   pushAnim(m, f, data.animKey);
   m.events.push({ t: 'sound', name: 'whoosh', pitch: data.animKey.includes('heavy') ? 0.9 : 1.3 });
+  m.events.push({ t: 'windup', f: f.index }); // preparation cue shown during startup
 }
 
 function startSpecialFireball(f, m) {
@@ -436,6 +438,7 @@ function startSpecialFireball(f, m) {
   f.activeHitbox = null;
   pushAnim(m, f, 'special_hadouken');
   m.events.push({ t: 'sound', name: 'fireball' });
+  m.events.push({ t: 'windup', f: f.index });
 }
 
 function startSpecialUppercut(f, m) {
@@ -464,6 +467,7 @@ function startSpecialUppercut(f, m) {
   f.invincibilityTicks = UPPERCUT_INVINCIBILITY_TICKS; // Dragon punch invincibility on startup!
   pushAnim(m, f, 'special_shoryuken');
   m.events.push({ t: 'sound', name: 'uppercut' });
+  m.events.push({ t: 'windup', f: f.index });
 }
 
 function executeSuperMove(f, m) {
@@ -501,6 +505,7 @@ function executeSuperMove(f, m) {
   // Surge forward
   f.vx = f.facing * 340;
   pushAnim(m, f, 'special_shoryuken');
+  m.events.push({ t: 'windup', f: f.index });
 }
 
 function handleAttackUpdate(f, m) {
@@ -562,7 +567,9 @@ function handleAttackUpdate(f, m) {
         executeSuperMove(f, m);
         return;
       }
-      if (f.input.justUppercut && f.isGrounded) {
+      // No uppercut chains: a shoryuken can never be cancelled into another
+      // shoryuken (even with a faster character), it must be a fresh grounded hit.
+      if (f.input.justUppercut && f.isGrounded && atk.name !== 'SHORYUKEN') {
         startSpecialUppercut(f, m);
         return;
       }
@@ -593,6 +600,11 @@ function handleAttackUpdate(f, m) {
       }
     }
   }
+}
+
+// Vertical center of a world hitbox: round projectiles carry cy, melee boxes y+h/2.
+function sparkYOf(hitbox) {
+  return hitbox.cy !== undefined ? hitbox.cy : hitbox.y + (hitbox.h || 0) / 2;
 }
 
 // Returns { blocked, damage, ko } — damage is what was actually dealt (chip on block).
@@ -646,7 +658,7 @@ export function takeDamage(f, hitbox, attacker, m) {
 
     pushAnim(m, f, f.isCrouching ? 'block_low' : 'block_high');
     m.events.push({ t: 'sound', name: 'block' });
-    m.events.push({ t: 'blockSpark', x: f.x + f.facing * 20, y: f.y - 35 });
+    m.events.push({ t: 'blockSpark', x: f.x + f.facing * 20, y: sparkYOf(hitbox) });
 
     // Build small defensive meter
     gainSuper(f, 3);
@@ -669,9 +681,11 @@ export function takeDamage(f, hitbox, attacker, m) {
   m.events.push({ t: 'sound', name: heavy ? 'heavyHit' : 'lightHit' });
   m.events.push({ t: 'shake', duration: heavy ? 160 : 80, intensity: heavy ? 0.015 : 0.006 });
 
-  const sparkX = hitbox.isProjectile ? hitbox.x : (f.x + (attacker ? attacker.x : f.x)) / 2;
-  m.events.push({ t: 'hitSpark', x: sparkX, y: f.y - 40 });
-  m.events.push({ t: 'damageText', x: f.x, y: f.y - 70, amount: incomingDamage, combo: attacker ? attacker.comboCounter : 1 });
+  // Impact FX at the actual impact point (the hitbox's vertical center —
+  // circles carry cy, melee boxes y + h/2), not at a fixed body height.
+  const sparkX = hitbox.isProjectile ? (hitbox.cx ?? hitbox.x) : (f.x + (attacker ? attacker.x : f.x)) / 2;
+  m.events.push({ t: 'hitSpark', x: sparkX, y: sparkYOf(hitbox) });
+  m.events.push({ t: 'damageText', x: f.x, y: sparkYOf(hitbox) - 30, amount: incomingDamage, combo: attacker ? attacker.comboCounter : 1 });
 
   // Knockdown or Hitstun
   if (f.health <= 0) {

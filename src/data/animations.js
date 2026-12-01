@@ -29,6 +29,8 @@ export const ANIMATIONS = {
 
   crouch_punch:      { frames: 3, frameRate: 14, repeat: false, hitFrames: [1, 1] },
   crouch_kick:       { frames: 3, frameRate: 12, repeat: false, hitFrames: [1, 2] },
+  // the sweep (heavy crouch kick) gets a longer animation than the light crouch kick
+  crouch_sweep:      { frames: 4, frameRate: 10, repeat: false, hitFrames: [2, 3] },
 
   jump_punch:        { frames: 2, frameRate: 10, repeat: false, hitFrames: [1, 1] },
   jump_kick:         { frames: 2, frameRate: 10, repeat: false, hitFrames: [1, 1] },

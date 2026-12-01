@@ -1,6 +1,38 @@
 import { CHARACTERS } from '../data/characters.js';
 import { ANIMATIONS } from '../data/animations.js';
 
+// Selectable stage themes (generated at boot as `stage_<id>_sky/mid/floor`).
+export const STAGE_THEMES = [
+  { id: 'sunset', label: 'SUNSET' },
+  { id: 'neon', label: 'NEON' },
+];
+
+// Palette definitions for each stage theme (see generateStage).
+const STAGE_THEME_DEFS = {
+  sunset: {
+    sky: ['#0c0b1e', '#241734', '#6c2146', '#e15f41', '#f19066'],
+    building: '#1e142b', windowA: '#f5cd79', windowB: '#e15f41',
+    midBg: '#130f1c', roof: '#1b1429',
+    banner: '#ff4757', bannerGlow: '#ff6b81',
+    tagA: '#2ed573', tagAGlow: '#7bed9f',
+    tagB: '#00d2d3', tagBGlow: '#54a0ff',
+    lanternA: '#e84118', lanternB: '#fbc531',
+    floor: '#2c2d30', floorLine: '#1e1f22', floorTrim: '#ff4757',
+    centerMark: 'rgba(255, 165, 2, 0.4)',
+  },
+  neon: {
+    sky: ['#050514', '#0b1030', '#1b1464', '#3b1f8f', '#7b2ff7'],
+    building: '#0a0a1f', windowA: '#00f0ff', windowB: '#ff2fd6',
+    midBg: '#0d0a24', roof: '#141034',
+    banner: '#00f0ff', bannerGlow: '#54a0ff',
+    tagA: '#ff2fd6', tagAGlow: '#ff6b81',
+    tagB: '#f1c40f', tagBGlow: '#ffa502',
+    lanternA: '#00f0ff', lanternB: '#ff2fd6',
+    floor: '#101018', floorLine: '#1c1c2e', floorTrim: '#00f0ff',
+    centerMark: 'rgba(255, 47, 214, 0.4)',
+  },
+};
+
 export class SpriteGenerator {
   constructor(scene) {
     this.scene = scene;
@@ -10,14 +42,18 @@ export class SpriteGenerator {
 
   generateAll() {
     Object.values(CHARACTERS).forEach(char => {
-      this.generateFighterSprites(char.id, char.palette);
-      this.generatePortrait(char);
+      // Main skin, plus the alternate skin when the character defines one
+      // (textures/anims get a '_s2' suffix so both can coexist).
+      this.generateFighterSprites(char.id, char.palette, '');
+      if (char.paletteAlt) this.generateFighterSprites(char.id, char.paletteAlt, '_s2');
+      this.generatePortrait(char, '');
+      if (char.paletteAlt) this.generatePortrait(char, '_s2');
     });
 
     this.generateLockedPortrait();
     this.generateProjectiles();
     this.generateFX();
-    this.generateStage();
+    for (const theme of STAGE_THEMES) this.generateStage(theme.id);
   }
 
   p(ctx, x, y, w, h, color) {
@@ -25,7 +61,7 @@ export class SpriteGenerator {
     ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
   }
 
-  generatePortrait(char) {
+  generatePortrait(char, suffix = '') {
     const canvas = document.createElement('canvas');
     canvas.width = 72;
     canvas.height = 72;
@@ -70,7 +106,7 @@ export class SpriteGenerator {
     ctx.textAlign = 'center';
     ctx.fillText(char.name, 36, 65);
 
-    const key = `portrait_${char.id}`;
+    const key = `portrait_${char.id}${suffix}`;
     if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
     this.scene.textures.addCanvas(key, canvas);
   }
@@ -105,7 +141,7 @@ export class SpriteGenerator {
     this.scene.textures.addCanvas(key, canvas);
   }
 
-  generateFighterSprites(id, palette) {
+  generateFighterSprites(id, palette, suffix = '') {
     const actions = [
       'idle_0', 'idle_1', 'idle_2', 'idle_3',
       'walk_0', 'walk_1', 'walk_2', 'walk_3',
@@ -119,6 +155,7 @@ export class SpriteGenerator {
       'heavy_kick_0', 'heavy_kick_1', 'heavy_kick_2', 'heavy_kick_3',
       'crouch_punch_0', 'crouch_punch_1', 'crouch_punch_2',
       'crouch_kick_0', 'crouch_kick_1', 'crouch_kick_2',
+      'crouch_sweep_0', 'crouch_sweep_1', 'crouch_sweep_2', 'crouch_sweep_3',
       'jump_punch_0', 'jump_punch_1',
       'jump_kick_0', 'jump_kick_1',
       'throw_0', 'throw_1', 'throw_2',
@@ -144,14 +181,14 @@ export class SpriteGenerator {
 
       this.drawFighterFrame(ctx, id, palette, action);
 
-      const textureKey = `${id}_${action}`;
+      const textureKey = `${id}${suffix}_${action}`;
       if (this.scene.textures.exists(textureKey)) {
         this.scene.textures.remove(textureKey);
       }
       this.scene.textures.addCanvas(textureKey, canvas);
     });
 
-    this.registerAnimations(id);
+    this.registerAnimations(id, suffix);
   }
 
   drawFighterFrame(ctx, id, pal, action) {
@@ -194,7 +231,7 @@ export class SpriteGenerator {
       by -= 12;
       bx += (frameIndex === 1 ? 6 : 0);
       angle = frameIndex === 1 ? 0.15 : 0;
-    } else if (animName === 'crouch_punch' || animName === 'crouch_kick') {
+    } else if (animName === 'crouch_punch' || animName === 'crouch_kick' || animName === 'crouch_sweep') {
       by += 16;
       scaleY = 0.72;
     } else if (animName === 'shoryuken') {
@@ -371,6 +408,9 @@ export class SpriteGenerator {
       // 1. PHOENIX: Sharp curved beak, flame crest plumage, fiery eye
       this.p(ctx, headX - 4, headY, 20, 20, pal.primary);
       this.p(ctx, headX + 4, headY + 6, 12, 12, pal.secondary);
+      // Neck: connects the head to the torso (was missing)
+      this.p(ctx, headX + 2, headY + 17, 10, 7, pal.secondary);
+      this.p(ctx, headX + 4, headY + 22, 6, 4, pal.primary);
 
       // Flame Crest Feathers sweeping back
       this.p(ctx, headX - 10, headY - 8, 8, 10, pal.hairOrHead);
@@ -556,11 +596,15 @@ export class SpriteGenerator {
         this.p(ctx, bx + 5, legY, legW, legH - 1, pal.cloth);
         this.p(ctx, bx + 5, legY + legH - 3, footW, footH, pal.primary);
       }
-    } else if (animName === 'heavy_kick' || animName === 'crouch_kick') {
-      if (frameIndex >= 1 && frameIndex <= 2) {
+    } else if (animName === 'heavy_kick' || animName === 'crouch_kick' || animName === 'crouch_sweep') {
+      // the sweep (crouch_sweep) extends later in its (longer) animation
+      const inWindow = animName === 'crouch_sweep'
+        ? (frameIndex >= 2 && frameIndex <= 3)
+        : (frameIndex >= 1 && frameIndex <= 2);
+      if (inWindow) {
         this.p(ctx, bx - 5, legY, legW, legH, pal.cloth);
         this.p(ctx, bx - 7, legY + legH - 2, footW, footH, pal.primary);
-        const kickY = animName === 'crouch_kick' ? legY + 8 : legY - 6;
+        const kickY = animName === 'heavy_kick' ? legY - 6 : legY + 8;
         this.p(ctx, bx + 8, kickY, 26, 8, pal.cloth);
         this.p(ctx, bx + 30, kickY - 1, 12, 10, pal.primary);
         this.p(ctx, bx + 40, kickY + 1, 4, 6, pal.claw);
@@ -901,6 +945,10 @@ export class SpriteGenerator {
       case 'crouch_kick':
         scaleY = 0.68; lean = 6;
         if (f === 1) rootMode = 'kickCrouch';
+        break;
+      case 'crouch_sweep':
+        scaleY = 0.68; lean = 6;
+        if (f >= 2 && f <= 3) rootMode = 'kickCrouch'; // longer sweep animation
         break;
       case 'jump_punch':
         lift = 16; lean = 4; rootMode = 'tuck';
@@ -1324,6 +1372,10 @@ export class SpriteGenerator {
         scaleY = 0.66; legMode = 'bunch';
         if (f === 1) legMode = 'sweepLow';
         break;
+      case 'crouch_sweep':
+        scaleY = 0.66; legMode = 'bunch';
+        if (f >= 2) legMode = 'sweepLow'; // longer sweep animation
+        break;
       case 'jump_punch':
         lift = 16; legMode = 'jet';
         if (f === 1) armMode = 'whipAir';
@@ -1715,16 +1767,16 @@ export class SpriteGenerator {
   // (src/data/animations.js) — the same table the sim uses to derive attack
   // phase windows from hitFrames and to scale attack anim frameRate, so
   // presentation and hitboxes cannot drift apart.
-  registerAnimations(id) {
+  registerAnimations(id, suffix = '') {
     const anims = this.scene.anims;
     for (const [key, def] of Object.entries(ANIMATIONS)) {
-      const fullKey = `${id}_${key}`;
+      const fullKey = `${id}${suffix}_${key}`;
       if (anims.exists(fullKey)) anims.remove(fullKey);
 
       const prefix = def.prefix || key;
       const frames = [];
       for (let i = 0; i < def.frames; i++) {
-        frames.push({ key: `${id}_${prefix}_${i}` });
+        frames.push({ key: `${id}${suffix}_${prefix}_${i}` });
       }
       anims.create({
         key: fullKey,
@@ -1738,8 +1790,11 @@ export class SpriteGenerator {
   generateProjectiles() {
     Object.values(CHARACTERS).forEach(char => {
       const id = char.id;
-      const colorA = char.palette.specialColor;
-      const colorB = char.palette.primary;
+      const palettes = [['', char.palette]];
+      if (char.paletteAlt) palettes.push(['_s2', char.paletteAlt]);
+      for (const [suffix, pal] of palettes) {
+      const colorA = pal.specialColor;
+      const colorB = pal.primary;
 
       for (let f = 0; f < 4; f++) {
         const canvas = document.createElement('canvas');
@@ -1976,15 +2031,16 @@ export class SpriteGenerator {
           ctx.fill();
         }
 
-        const key = `${id}_projectile_${f}`;
+        const key = `${id}${suffix}_projectile_${f}`;
         if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
         this.scene.textures.addCanvas(key, canvas);
       }
 
-      const frames = [0, 1, 2, 3].map(i => ({ key: `${id}_projectile_${i}` }));
-      const animKey = `${id}_projectile_fly`;
+      const frames = [0, 1, 2, 3].map(i => ({ key: `${id}${suffix}_projectile_${i}` }));
+      const animKey = `${id}${suffix}_projectile_fly`;
       if (this.scene.anims.exists(animKey)) this.scene.anims.remove(animKey);
       this.scene.anims.create({ key: animKey, frames: frames, frameRate: 15, repeat: -1 });
+      }
     });
   }
 
@@ -2087,7 +2143,9 @@ export class SpriteGenerator {
     this.scene.anims.create({ key: 'fx_dust_anim', frames: dustFrames, frameRate: 15, repeat: 0 });
   }
 
-  generateStage() {
+  generateStage(themeId = 'sunset') {
+    const T = STAGE_THEME_DEFS[themeId] || STAGE_THEME_DEFS.sunset;
+    const key = (part) => `stage_${themeId}_${part}`;
     const W = 1500;
     const H = 540;
 
@@ -2097,40 +2155,36 @@ export class SpriteGenerator {
     const sCtx = skyCanvas.getContext('2d');
 
     const skyGrad = sCtx.createLinearGradient(0, 0, 0, H);
-    skyGrad.addColorStop(0, '#0c0b1e');
-    skyGrad.addColorStop(0.4, '#241734');
-    skyGrad.addColorStop(0.7, '#6c2146');
-    skyGrad.addColorStop(0.85, '#e15f41');
-    skyGrad.addColorStop(1, '#f19066');
+    T.sky.forEach((c, i) => skyGrad.addColorStop(i / (T.sky.length - 1), c));
     sCtx.fillStyle = skyGrad;
     sCtx.fillRect(0, 0, W, H);
 
-    sCtx.fillStyle = '#1e142b';
+    sCtx.fillStyle = T.building;
     for (let x = 0; x < W; x += 60) {
       const bH = 80 + Math.sin(x * 0.05) * 50 + (x % 70) * 1.5;
       sCtx.fillRect(x, 430 - bH, 54, bH);
-      sCtx.fillStyle = (x % 3 === 0) ? '#f5cd79' : '#e15f41';
+      sCtx.fillStyle = (x % 3 === 0) ? T.windowA : T.windowB;
       for (let wy = 430 - bH + 10; wy < 420; wy += 14) {
         sCtx.fillRect(x + 10, wy, 4, 6);
         sCtx.fillRect(x + 22, wy, 4, 6);
         sCtx.fillRect(x + 36, wy, 4, 6);
       }
-      sCtx.fillStyle = '#1e142b';
+      sCtx.fillStyle = T.building;
     }
 
-    if (this.scene.textures.exists('stage_sky')) this.scene.textures.remove('stage_sky');
-    this.scene.textures.addCanvas('stage_sky', skyCanvas);
+    if (this.scene.textures.exists(key('sky'))) this.scene.textures.remove(key('sky'));
+    this.scene.textures.addCanvas(key('sky'), skyCanvas);
 
     const midCanvas = document.createElement('canvas');
     midCanvas.width = W;
     midCanvas.height = H;
     const mCtx = midCanvas.getContext('2d');
 
-    mCtx.fillStyle = '#130f1c';
+    mCtx.fillStyle = T.midBg;
     mCtx.fillRect(100, 280, 1300, 150);
 
     const drawRoof = (rx, ry, rw) => {
-      mCtx.fillStyle = '#1b1429';
+      mCtx.fillStyle = T.roof;
       mCtx.beginPath();
       mCtx.moveTo(rx, ry);
       mCtx.quadraticCurveTo(rx + rw * 0.5, ry - 25, rx + rw, ry);
@@ -2145,44 +2199,44 @@ export class SpriteGenerator {
     drawRoof(1000, 270, 350);
 
     mCtx.font = 'bold 24px "Teko", sans-serif';
-    mCtx.fillStyle = '#ff4757';
-    mCtx.shadowColor = '#ff6b81';
+    mCtx.fillStyle = T.banner;
+    mCtx.shadowColor = T.bannerGlow;
     mCtx.shadowBlur = 15;
     mCtx.fillText('★ MASCOT FIGHTER CHAMPIONSHIP ★', 480, 320);
 
-    mCtx.fillStyle = '#2ed573';
-    mCtx.shadowColor = '#7bed9f';
+    mCtx.fillStyle = T.tagA;
+    mCtx.shadowColor = T.tagAGlow;
     mCtx.fillText('READY TO CLASH', 220, 340);
 
-    mCtx.fillStyle = '#00d2d3';
-    mCtx.shadowColor = '#54a0ff';
+    mCtx.fillStyle = T.tagB;
+    mCtx.shadowColor = T.tagBGlow;
     mCtx.fillText('NO FEAR • NO SURRENDER', 980, 340);
     mCtx.shadowBlur = 0;
 
     for (let lx = 200; lx < W - 200; lx += 110) {
-      mCtx.fillStyle = '#e84118';
+      mCtx.fillStyle = T.lanternA;
       mCtx.beginPath();
       mCtx.ellipse(lx, 290, 8, 14, 0, 0, Math.PI * 2);
       mCtx.fill();
 
-      mCtx.fillStyle = '#fbc531';
+      mCtx.fillStyle = T.lanternB;
       mCtx.beginPath();
       mCtx.ellipse(lx, 290, 4, 8, 0, 0, Math.PI * 2);
       mCtx.fill();
     }
 
-    if (this.scene.textures.exists('stage_mid')) this.scene.textures.remove('stage_mid');
-    this.scene.textures.addCanvas('stage_mid', midCanvas);
+    if (this.scene.textures.exists(key('mid'))) this.scene.textures.remove(key('mid'));
+    this.scene.textures.addCanvas(key('mid'), midCanvas);
 
     const floorCanvas = document.createElement('canvas');
     floorCanvas.width = W;
     floorCanvas.height = 100;
     const fCtx = floorCanvas.getContext('2d');
 
-    fCtx.fillStyle = '#2c2d30';
+    fCtx.fillStyle = T.floor;
     fCtx.fillRect(0, 0, W, 100);
 
-    fCtx.strokeStyle = '#1e1f22';
+    fCtx.strokeStyle = T.floorLine;
     fCtx.lineWidth = 3;
     for (let y = 0; y < 100; y += 18) {
       fCtx.beginPath();
@@ -2198,14 +2252,14 @@ export class SpriteGenerator {
       fCtx.stroke();
     }
 
-    fCtx.fillStyle = '#ff4757';
+    fCtx.fillStyle = T.floorTrim;
     fCtx.fillRect(0, 0, W, 4);
 
-    fCtx.fillStyle = 'rgba(255, 165, 2, 0.4)';
+    fCtx.fillStyle = T.centerMark;
     fCtx.fillRect(W / 2 - 120, 10, 240, 6);
     fCtx.fillRect(W / 2 - 4, 10, 8, 80);
 
-    if (this.scene.textures.exists('stage_floor')) this.scene.textures.remove('stage_floor');
-    this.scene.textures.addCanvas('stage_floor', floorCanvas);
+    if (this.scene.textures.exists(key('floor'))) this.scene.textures.remove(key('floor'));
+    this.scene.textures.addCanvas(key('floor'), floorCanvas);
   }
 }
