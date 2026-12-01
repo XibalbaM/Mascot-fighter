@@ -62,11 +62,11 @@ export const CHARACTERS = {
       claw: '#ecf0f1'          // Sharp ivory claws
     },
     stats: {
-      hp: 87,
-      defense: 62,
-      offense: 87,
-      speed: 89,
-      attackSpeed: 70
+      hp: 1,
+      defense: 1,
+      offense: 1,
+      speed: 1,
+      attackSpeed: 1
     },
     specials: ['Lion Roar Blast', 'Royal Rising Claw'],
     description: 'A regal and imposing lion martial artist with a ferocious mane, devastating heavy paws, and relentless pressure.'
